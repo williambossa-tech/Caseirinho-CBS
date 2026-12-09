@@ -21,6 +21,12 @@
 <h2 class="sec">Documentos fiscais para a apuração mensal</h2>
 <p class="sub">Envie os documentos que completam ou complementam a apuração da CBS. Você confere cada item antes de registrar, e o resultado aparece na aba Apuração mensal.</p>
 <div class="grid g2">
+<form class="upl" method="post" action="/fiscal-io" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<b>Planilhas Fiscal-io (créditos das aquisições)</b>
+<label class="f">Planilhas (.xlsx)<input type="file" name="planilhas" accept=".xlsx" multiple required><span class="hint">Exportação do Fiscal-io com as abas Fiscal-io e CBS. Até 12 por envio; você confere o resumo antes de importar.</span></label>
+<button class="btn pri">Conferir planilhas</button>
+</form>
 <form class="upl" method="post" action="/entrada" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <b>Vendas e serviços</b>

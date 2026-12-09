@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conferir planilhas Fiscal-io · Caseirinho</title>{% include 'style.html' %}
+<header>Caseirinho</header><main><a href="/#sim">Voltar ao simulador</a><h1>Planilhas Fiscal-io</h1>
+{% if erro %}<section><p role="alert">{{ erro }}</p></section>{% endif %}
+{% if resumo %}<p>{{ arquivos|join(' · ') }}</p>
+<p>Confira o resumo antes de importar. Cada nota é identificada pela chave fiscal. Notas já importadas são atualizadas com os dados da planilha, como na importação pelo terminal. Os créditos foram recalculados e conferidos com os valores da planilha.</p>
+<section><h2>Resumo por arquivo e competência</h2><div class="scroll"><table><thead><tr>
+{% for h in ['Arquivo','Competência','Notas','Simuladas','Pendentes','Canceladas ou fora','Crédito simulado','Novas','Alteradas','Sem mudança'] %}<th>{{ h }}</th>{% endfor %}
+</tr></thead><tbody>{% for r in resumo %}<tr><td>{{ r.arquivo }}</td><td>{{ r.mes.strftime('%m/%Y') }}</td><td>{{ r.linhas }}</td><td>{{ r.simulados }}</td><td>{{ r.pendentes }}</td><td>{{ r.outros }}</td><td>{{ r.credito|brl }}</td><td>{{ r.novos }}</td><td>{{ r.alterados }}</td><td>{{ r.iguais }}</td></tr>{% endfor %}
+<tr><th>Total</th><th></th>{% for k in ['linhas','simulados','pendentes','outros'] %}<th>{{ resumo|sum(attribute=k) }}</th>{% endfor %}<th>{{ resumo|sum(attribute='credito')|brl }}</th>{% for k in ['novos','alterados','iguais'] %}<th>{{ resumo|sum(attribute=k) }}</th>{% endfor %}</tr></tbody></table></div></section>
+<form method="post" action="/fiscal-io/confirmar"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ token }}"><button>Confirmar importação</button></form>
+<p>Pendências ficam fora do crédito parcial até a classificação. O envio fica disponível para confirmação por até 2 horas.</p>{% endif %}
+</main></html>

@@ -12,7 +12,11 @@ Com Python 3.12, instale as dependências com `pip install -r requirements.txt`.
 
 ## Execução
 
-Configure `DATABASE_URL` e `APP_PASSWORD` como segredos no Railway. O usuário do aplicativo é `caseirinho`. A conta do banco usada pelo serviço precisa de USAGE no esquema, SELECT nas tabelas, INSERT em itens e INSERT/UPDATE em vendas. O Dockerfile inicia o Gunicorn na porta indicada por PORT. A rota de saúde é `/health`.
+Configure `DATABASE_URL` e `APP_PASSWORD` como segredos no Railway. O usuário do aplicativo é `caseirinho`. A conta do banco usada pelo serviço precisa de USAGE no esquema, SELECT nas tabelas, INSERT em itens e INSERT/UPDATE em vendas.
+
+### Planilhas Fiscal-io pela tela
+
+A aba Simulação também recebe as planilhas Fiscal-io: o app valida cada planilha como o `importar.py` (alíquota, chave e crédito recalculado), mostra o resumo por arquivo e competência (notas novas, alteradas e sem mudança) e só grava após a confirmação. Para isso, a conta do serviço precisa de INSERT/UPDATE em `documentos`, liberado por `migrations/2026-12-09_fiscal-io-pela-tela.sql` (reversão no arquivo `_reverter.sql`). Sem essa permissão, a tela avisa e não grava nada. Antes da primeira importação em produção, faça um backup da tabela `documentos`: a importação atualiza notas já existentes, e reverter o app não reverte o banco. O Dockerfile inicia o Gunicorn na porta indicada por PORT. A rota de saúde é `/health`.
 
 ## Testes
 
