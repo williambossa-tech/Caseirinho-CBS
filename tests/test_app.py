@@ -30,14 +30,20 @@ class SemBanco(unittest.TestCase):
         self.assertEqual(self.client.get("/").status_code, 401)
         self.assertEqual(self.client.get("/static/simulador.js").status_code, 401)
 
-    def test_serve_script_do_simulador_com_as_cinco_abas(self):
+    def test_serve_script_do_simulador_com_as_seis_abas(self):
         response = self.client.get("/static/simulador.js", headers=AUTH)
         self.assertEqual(response.status_code, 200)
         script = response.get_data(as_text=True)
-        for aba in ("'Simulação'", "'Produtos e receitas'", "'Insumos'", "'Parâmetros'", "'Apuração mensal'"):
+        for aba in ("'Simulação'", "'Produtos e receitas'", "'Insumos'", "'Custos, tributos e margens'",
+                    "'Parâmetros'", "'Apuração mensal'"):
             self.assertIn(aba, script)
+        self.assertIn("/api/cadastros", script)
         self.assertNotIn("claude.use", script)
         response.close()
+        motor = self.client.get("/static/calculo.js", headers=AUTH)
+        self.assertEqual(motor.status_code, 200)
+        self.assertIn("C.carteira", motor.get_data(as_text=True))
+        motor.close()
 
     def test_post_sem_csrf_e_recusado(self):
         response = self.client.post("/entrada", data={"tipo": "venda"}, headers=AUTH)
