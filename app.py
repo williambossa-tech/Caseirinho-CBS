@@ -12,6 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import psycopg
+import cadastros
 import importar
 from entradas import preview, TIPOS, REDUTORES
 from db import RATE
@@ -22,6 +23,7 @@ from flask import Flask, abort, redirect, render_template, request, Response
 from db import connect, GROUPS, money, report
 
 app = Flask(__name__)
+app.register_blueprint(cadastros.bp)
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 app.config["MAX_FORM_PARTS"] = 10000
 

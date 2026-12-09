@@ -18,6 +18,17 @@ Configure `DATABASE_URL` e `APP_PASSWORD` como segredos no Railway. O usuário d
 
 A aba Simulação também recebe as planilhas Fiscal-io: o app valida cada planilha como o `importar.py` (alíquota, chave e crédito recalculado), mostra o resumo por arquivo e competência (notas novas, alteradas e sem mudança) e só grava após a confirmação. Para isso, a conta do serviço precisa de INSERT/UPDATE em `documentos`, liberado por `migrations/2026-12-09_fiscal-io-pela-tela.sql` (reversão no arquivo `_reverter.sql`). Sem essa permissão, a tela avisa e não grava nada. Antes da primeira importação em produção, faça um backup da tabela `documentos`: a importação atualiza notas já existentes, e reverter o app não reverte o banco. O Dockerfile inicia o Gunicorn na porta indicada por PORT. A rota de saúde é `/health`.
 
+### Cadastros no banco
+
+Insumos, produtos, receitas, regras tributárias, módulos de custo e cenários ficam na tabela `caseirinho_cbs.cadastros`, criada por `migrations/2026-12-09_cadastros-de-custos.sql` (reversão no arquivo `_reverter.sql`, que tira o acesso do serviço sem apagar dados). Cada alteração grava uma nova versão da entidade (tipo, id, versão, dados em JSON, origem e data); nada é atualizado nem apagado, e a exclusão é uma versão com dados nulos. Por isso o serviço precisa só de SELECT e INSERT nessa tabela. A API usada pela tela:
+
+- `GET /api/cadastros`: última versão de cada entidade e a lista das excluídas.
+- `POST /api/cadastros` com `{"origem": "...", "alteracoes": [{"tipo", "id", "base", "dados"}]}`: grava o lote inteiro ou nada. `base` é a versão lida (nula para entidade nova); se alguém gravou antes, a resposta é 409 e nada muda. Simulações salvas (`simulacao`) não aceitam nova versão.
+- `GET /api/cadastros/<tipo>/<id>/historico`: versões anteriores.
+- `GET /api/cadastros/exportar`: arquivo JSON com a versão atual de tudo.
+
+Sem a migração, a API responde 503 e não grava nada.
+
 ## Testes
 
 Execute `python -m unittest discover -s tests -v`. Os testes com banco só rodam com `TEST_DATABASE_URL` apontando para um PostgreSQL local e descartável, porque apagam as tabelas do esquema `caseirinho_cbs`; endereços do Supabase ou do Railway são recusados. Sem essa variável, eles são pulados.
