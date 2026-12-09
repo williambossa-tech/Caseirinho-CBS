@@ -41,6 +41,20 @@ def migrate():
             redutor integer NOT NULL CHECK(redutor IN (0,30,60,100)),
             cbs numeric(18,2) NOT NULL, PRIMARY KEY(documento,item,tipo)
         )""")
+        conn.execute(CADASTROS)
+
+
+# Cadastros de custos: uma linha por versão de cada entidade (nunca atualizada nem apagada).
+# A mesma definição está em migrations/2026-12-09_cadastros-de-custos.sql.
+CADASTROS = """CREATE TABLE IF NOT EXISTS caseirinho_cbs.cadastros (
+    tipo text NOT NULL CHECK (tipo ~ '^[a-z]{1,20}$'),
+    id text NOT NULL CHECK (id ~ '^[a-z0-9][a-z0-9_-]{0,79}$'),
+    versao integer NOT NULL CHECK (versao >= 1),
+    dados jsonb CHECK (dados IS NULL OR jsonb_typeof(dados) = 'object'),
+    origem text NOT NULL,
+    criado_em timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tipo, id, versao)
+)"""
 
 
 def simulate(rows):
