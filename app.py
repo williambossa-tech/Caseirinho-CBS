@@ -1,7 +1,18 @@
+import json
 import os
+import re
 import secrets
+import shutil
+import tempfile
+import time
 import hmac
+from collections import defaultdict
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
+
+import psycopg
+import importar
 from entradas import preview, TIPOS, REDUTORES
 from db import RATE
 from datetime import date
@@ -137,4 +148,117 @@ def registrar():
                 ON CONFLICT DO NOTHING RETURNING documento""", record).fetchone()
             if not inserted:
                 abort(409, "Documento e item já cadastrados. Nenhum item deste lote foi gravado.")
+    return redirect("/#apuracao", 303)
+
+
+# Planilhas Fiscal-io pela tela: envio → conferência do resumo → confirmação.
+# Entre os dois passos, os arquivos ficam numa pasta temporária identificada por um token.
+FISCAL_DIR = Path(tempfile.gettempdir()) / "caseirinho-fiscal-io"
+FISCAL_TTL = 2 * 3600
+SEM_PERMISSAO = ("O banco ainda não permite gravar as planilhas Fiscal-io por esta tela. "
+                 "Nada foi gravado. Peça a liberação descrita no README (Planilhas Fiscal-io pela tela) "
+                 "ou importe pelo terminal com importar.py.")
+
+
+def fiscal_records(folder):
+    names = json.loads((folder / "nomes.json").read_text())
+    records = [r for i, name in enumerate(names) for r in importar.read_file(folder / f"{i}.xlsx", name)]
+    importar.check_unique(records)
+    return records
+
+
+def fiscal_conflicts(conn, records):
+    keys = [r[0] for r in records]
+    return conn.execute("SELECT count(DISTINCT documento) AS n FROM caseirinho_cbs.itens WHERE documento = ANY(%s)",
+                        (keys,)).fetchone()["n"]
+
+
+def fiscal_summary(conn, records):
+    existing = {r["chave"]: r for r in conn.execute(
+        "SELECT chave, mes, situacao, credito FROM caseirinho_cbs.documentos WHERE chave = ANY(%s)",
+        ([r[0] for r in records],)).fetchall()}
+    groups = defaultdict(lambda: dict(linhas=0, simulados=0, pendentes=0, outros=0, credito=0,
+                                      novos=0, alterados=0, iguais=0))
+    for key, month, name, _line, status, credit, _raw in records:
+        g = groups[(name, month)]
+        g["linhas"] += 1
+        g["simulados" if status == "Simulado" else "pendentes" if status == "Pendente" else "outros"] += 1
+        g["credito"] += credit or 0
+        old = existing.get(key)
+        if old is None:
+            g["novos"] += 1
+        elif (old["mes"], old["situacao"], old["credito"]) != (month, status, credit):
+            g["alterados"] += 1
+        else:
+            g["iguais"] += 1
+    return [dict(arquivo=name, mes=month, **g) for (name, month), g in sorted(groups.items(), key=lambda x: (x[0][1], x[0][0]))]
+
+
+def fiscal_cleanup():
+    if FISCAL_DIR.exists():
+        for folder in FISCAL_DIR.iterdir():
+            try:
+                expired = time.time() - folder.stat().st_mtime > FISCAL_TTL
+            except FileNotFoundError:  # outro worker já apagou
+                continue
+            if expired:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+@app.post("/fiscal-io")
+def fiscal_io():
+    files = [f for f in request.files.getlist("planilhas") if f and f.filename]
+    if not 1 <= len(files) <= 12:
+        return render_template("fiscal.html", erro="Selecione de 1 a 12 planilhas Fiscal-io (.xlsx)."), 400
+    fiscal_cleanup()
+    token = secrets.token_hex(16)
+    folder = FISCAL_DIR / token
+    folder.mkdir(parents=True)
+    try:
+        names = []
+        for i, file in enumerate(files):
+            name = Path(file.filename).name
+            if Path(name).suffix.lower() != ".xlsx":
+                raise ValueError(f"{name}: envie a planilha exportada do Fiscal-io em .xlsx.")
+            data = file.read()
+            with ZipFile(BytesIO(data)) as archive:
+                if sum(p.file_size for p in archive.infolist()) > 80_000_000:
+                    raise ValueError(f"{name}: planilha excede o limite descompactado.")
+            (folder / f"{i}.xlsx").write_bytes(data)
+            names.append(name)
+        (folder / "nomes.json").write_text(json.dumps(names))
+        records = fiscal_records(folder)
+        with connect() as conn:
+            if fiscal_conflicts(conn, records):
+                raise ValueError("Há chaves já lançadas como vendas ou serviços. Confira antes de importar.")
+            summary = fiscal_summary(conn, records)
+    except Exception as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(exc, psycopg.Error):
+            raise
+        message = str(exc) if isinstance(exc, ValueError) else (
+            "Planilha inválida ou ilegível. Use a exportação do Fiscal-io com as abas Fiscal-io e CBS.")
+        return render_template("fiscal.html", erro=message), 400
+    return render_template("fiscal.html", resumo=summary, token=token, arquivos=names)
+
+
+@app.post("/fiscal-io/confirmar")
+def fiscal_confirmar():
+    token = request.form.get("token", "")
+    if not re.fullmatch(r"[0-9a-f]{32}", token):
+        abort(400)
+    folder = FISCAL_DIR / token
+    if not (folder / "nomes.json").exists():
+        return render_template("fiscal.html", erro="Este envio expirou ou já foi importado. Envie as planilhas novamente."), 410
+    try:
+        records = fiscal_records(folder)
+        with connect() as conn:
+            if fiscal_conflicts(conn, records):
+                raise ValueError("Há chaves já lançadas como vendas ou serviços. Nada foi gravado.")
+            importar.save(conn, records)
+    except psycopg.errors.InsufficientPrivilege:
+        return render_template("fiscal.html", erro=SEM_PERMISSAO), 503
+    except ValueError as exc:
+        return render_template("fiscal.html", erro=str(exc)), 400
+    shutil.rmtree(folder, ignore_errors=True)
     return redirect("/#apuracao", 303)
