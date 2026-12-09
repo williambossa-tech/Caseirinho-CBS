@@ -298,3 +298,12 @@ test('simulador anterior: os dados de exemplo migram com os mesmos custos e cré
   assert.equal(C.eSemente(alterado), false);
   assert.ok(C.doNavegador(alterado).avisos.some(a => a.includes('12,00%')));
 });
+
+test('preço lido de PDF sem tributos fica provisório até a revisão, sem inventar crédito', () => {
+  const ins = {id: 'x', nome: 'Açúcar', un: 'kg', precos: [preco({conteudo: 50, un_conteudo: 'kg', valor: 210, tributos_pendentes: true})]};
+  const c = C.custoInsumo({regras: PADROES.regras}, ins, ATUAL);
+  perto(c.bruto, 4.2); perto(c.liquido, 4.2);
+  assert.ok(c.provisorio.some(t => t.includes('tributos e créditos do documento ainda não informados')));
+  delete ins.precos[0].tributos_pendentes;  // revisado na aba Insumos
+  assert.equal(C.custoInsumo({regras: PADROES.regras}, ins, ATUAL).provisorio.length, 0);
+});

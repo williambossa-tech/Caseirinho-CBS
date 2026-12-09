@@ -159,6 +159,7 @@
     if (!(q > 0)) { out.pendencias.push(insumo.nome + ': quantidade do preço sem conversão para ' + insumo.un); return out; }
     if (valor == null) { out.pendencias.push(insumo.nome + ': preço sem valor'); return out; }
     out.qtd = q;
+    if (p.tributos_pendentes) out.provisorio.push(insumo.nome + ': tributos e créditos do documento ainda não informados');
     var t = p.tributos || {};
     function tv(k) { return num((t[k] || {}).valor) || 0; }
     function incl(k) { return t[k] && typeof t[k].incluido === 'boolean' ? t[k].incluido : INCLUIDO[k]; }

@@ -1,0 +1,84 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preço de insumo por documento · Caseirinho</title>{% include 'style.html' %}
+<style>
+.grade{border-collapse:separate;border-spacing:0;font-size:12.5px;width:max-content;min-width:100%}.grade th,.grade td{border-right:1px solid #dee3e6;border-bottom:1px solid #dee3e6;padding:4px 6px;vertical-align:top;text-align:left;white-space:normal;background:#fff}
+.grade th{background:#f5f7f8;position:sticky;top:0;z-index:2;white-space:nowrap}.grade td.n,.grade th.n{text-align:right;font-variant-numeric:tabular-nums}
+.grade tr.grupos th{text-align:center;color:#1f4d43}.grade tr.grupos+tr th{top:27px}
+.grade .fix1{position:sticky;left:0;z-index:1;min-width:250px;max-width:300px;box-shadow:1px 0 0 #dee3e6}.grade thead .fix1{z-index:3}
+.grade input,.grade select{padding:3px 5px;font-size:12.5px;max-width:none;border:1px solid #e9dfb8;background:#fffdf3;border-radius:3px}
+.grade input.n{text-align:right;width:84px}.grade input.d{width:100%;min-width:220px}.grade input[type=date]{width:130px}.grade select{max-width:230px}
+.grade .incerto{border-color:#e0a458;background:#fdf3e3}.grade .trib{min-width:150px}.grade .trib select{width:100%;margin:2px 0}.grade .trib input{width:100%}
+.grade tr.off td{background:#fafbfb;color:#7b878d}
+.scroll{border:1px solid #dee3e6;max-height:75vh}
+.tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:11.5px;font-weight:600}.tag.aviso{background:#fbecd9;color:#7a4a12}.tag.ok{background:#dff3ee;color:#0b5c4f}.tag.err{background:#fde7e4;color:#9a2a1c}
+small,.hint{color:#5f6d75}ul.p{margin:6px 0 0;padding-left:18px;font-size:13.5px}main section{padding:16px;margin:14px 0}main{max-width:1500px}
+.err{background:#fde7e4;color:#9a2a1c;padding:8px 12px;border-radius:4px}dl.doc{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0;font-size:14px}dl.doc dt{color:#5f6d75}dl.doc dd{margin:0}
+</style>
+{%- macro num(v) -%}{% if v is not none %}{{ ('%.6f'|format(v)).rstrip('0').rstrip('.')|replace('.', ',') }}{% endif %}{%- endmacro -%}
+{%- macro brl(v) -%}{% if v is not none %}{{ '{:,.2f}'.format(v).replace(',', '#').replace('.', ',').replace('#', '.') }}{% else %}—{% endif %}{%- endmacro -%}
+{%- macro data(v) -%}{% if v %}{{ v[8:10] }}/{{ v[5:7] }}/{{ v[0:4] }}{% else %}não identificada{% endif %}{%- endmacro -%}
+{%- macro campo(nome, padrao) -%}{{ form.get(nome, '') if form else (padrao if padrao is not none else '') }}{%- endmacro -%}
+<header>Caseirinho</header><main><a href="/#ins">Voltar a Insumos</a><h1>Preço de insumo por documento</h1>
+{% if erro %}<section><p class="err" role="alert">{{ erro }}</p></section>{% endif %}
+
+{% if resultado is defined and resultado %}
+<section><h2>Preços gravados</h2>
+<p role="status">{{ gravados }} insumo(s) com nova versão. As versões anteriores ficam no histórico. Nada foi lançado na Apuração mensal{% if plano.documento.apuracao %}; a nota já estava lá ({{ plano.documento.apuracao }}) e o preço guarda o vínculo{% endif %}.</p>
+<div class="scroll"><table class="grade"><thead><tr><th>Insumo</th><th>Item do documento</th><th>Vigência</th><th class="n">Custo bruto por unidade de consumo</th><th>Situação</th></tr></thead><tbody>
+{% for r in resultado %}<tr><td>{{ r.insumo }}</td><td>{{ r.descricao }}</td><td>{{ data(r.vigencia) }}</td><td class="n">{% if r.bruto is defined %}R$ {{ brl(r.bruto) }}/{{ r.un }}{% endif %}</td>
+<td>{{ r.situacao }}{% if r.aviso %} <span class="tag aviso">{{ r.aviso }}</span>{% endif %}{% if r.sem_credito %} <span class="tag aviso">crédito não informado: {{ r.sem_credito }}</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">O custo líquido (descontados os créditos informados) e o efeito nos produtos aparecem nas abas Insumos e Produtos e receitas. Crédito não informado conta zero e deixa o custo provisório.</p>
+<p><a href="/#ins">Ver os insumos</a></p></section>
+
+{% elif plano and token %}
+{% set d = plano.documento %}{% set editavel = plano.fonte != 'nfe' %}
+<form method="post" action="/precos/confirmar"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ token }}">
+<section><h2>Documento</h2>
+<dl class="doc"><dt>Arquivo</dt><dd>{{ plano.arquivo }} · {{ fontes[plano.fonte] }}</dd>
+{% if d.chave %}<dt>Chave</dt><dd>{{ d.chave }}</dd>{% endif %}
+<dt>Número</dt><dd>{% if editavel %}<input name="doc_numero" value="{{ campo('doc_numero', d.numero) }}" placeholder="número do documento, se houver">{% else %}{{ d.numero }}{% if d.serie %} · série {{ d.serie }}{% endif %}{% endif %}</dd>
+<dt>Emitente</dt><dd>{% if editavel %}<input name="doc_emitente" value="{{ campo('doc_emitente', d.emitente) }}" placeholder="fornecedor">{% else %}{{ d.emitente }} {% if d.cnpj %}<small>CNPJ {{ d.cnpj }}</small>{% endif %}{% endif %}</dd>
+<dt>Emissão</dt><dd>{{ data(d.emissao) }}{% if plano.incertos_doc %} <span class="tag aviso">lida do PDF: conferir</span>{% endif %}</dd>
+<dt>Apuração mensal</dt><dd>{% if d.apuracao %}<span class="tag ok">nota registrada ({{ d.apuracao }})</span> O preço guarda o vínculo; nada é lançado de novo.{% else %}Este documento não está na apuração. Gravar o preço não registra a compra nem crédito; para isso, envie o documento na aba Simulação.{% endif %}</dd>
+{% if plano.rateio %}<dt>Rateio</dt><dd>{{ plano.rateio }}</dd>{% endif %}</dl>
+{% if plano.sem_texto %}<p class="err">O PDF não tem texto (documento digitalizado). Este servidor não tem OCR: digite os itens nas linhas abaixo a partir do documento.</p>{% endif %}
+{% if editavel and not plano.sem_texto %}<p>Os itens abaixo foram lidos do texto do PDF e estão marcados para conferir. Linhas em branco servem para itens que não foram reconhecidos. Tributos não são lidos do PDF: o preço fica provisório até eles serem informados na aba Insumos.</p>
+<details><summary>Texto extraído do PDF</summary><pre style="white-space:pre-wrap;font-size:12px">{{ plano.texto }}</pre></details>{% endif %}
+</section>
+{% if erros %}<section><ul class="p err" role="alert">{% for e in erros %}<li>{{ e }}</li>{% endfor %}</ul></section>{% endif %}
+<section><h2>Itens</h2>
+<p>Escolha o insumo de cada item, confira o conteúdo de cada unidade comprada e informe o crédito apropriável de cada tributo. O imposto destacado só vira crédito quando você indicar. A vigência começa na data de emissão; um preço com vigência anterior ao vigente entra no histórico sem substituí-lo.</p>
+<div class="scroll"><table class="grade"><thead>
+<tr class="grupos"><th class="fix1">Documento</th><th colspan="5"></th><th colspan="3">Cadastro do insumo</th><th colspan="{{ tributos|length }}">Tributos destacados e crédito apropriável (R$ do item)</th><th></th></tr>
+<tr><th class="fix1">Item</th><th class="n">Quantidade</th><th>Un.</th><th class="n">Valor dos produtos</th><th class="n">Desconto</th><th class="n">Frete, seguro e outras</th><th>Insumo</th><th>Conteúdo de cada unidade comprada</th><th>Início da vigência</th>
+{% for t in tributos %}<th>{{ nomes[t] }}</th>{% endfor %}<th>Situação</th></tr></thead><tbody>
+{% for l in plano.linhas %}{% set i = loop.index0 %}
+{% set incluir = (form.get('incluir_%d' % i) if form else (l.descricao and not l.ja_lancado and not l.manual)) %}
+<tr{% if not incluir %} class="off"{% endif %}>
+<td class="fix1"><label><input type="checkbox" name="incluir_{{ i }}" value="1"{% if incluir %} checked{% endif %}> incluir</label> <small>item {{ l.item }}</small><br>
+{% if editavel %}<input class="d{% if 'descricao' in l.incertos %} incerto{% endif %}" name="desc_{{ i }}" value="{{ campo('desc_%d' % i, l.descricao) }}" placeholder="descrição do item">{% if l.origem %}<br><small>PDF: {{ l.origem }}</small>{% endif %}
+{% else %}<b>{{ l.descricao }}</b><br><small>{% if l.codigo %}cód. {{ l.codigo }} · {% endif %}NCM {{ l.ncm }}{% if l.cfop %} · CFOP {{ l.cfop }}{% endif %}{% if l.cclass %} · cClassTrib {{ l.cclass }}{% endif %}</small>{% endif %}</td>
+{% if editavel %}<td class="n"><input class="n{% if 'quantidade' in l.incertos %} incerto{% endif %}" name="qtd_{{ i }}" value="{{ campo('qtd_%d' % i, num(l.quantidade)) }}" inputmode="decimal"></td>
+<td><input style="width:60px" class="{% if 'un_compra' in l.incertos %}incerto{% endif %}" name="un_{{ i }}" value="{{ campo('un_%d' % i, l.un_compra) }}"></td>
+<td class="n"><input class="n{% if 'valor' in l.incertos %} incerto{% endif %}" name="valor_{{ i }}" value="{{ campo('valor_%d' % i, num(l.valor)) }}" inputmode="decimal"></td>
+<td class="n"><input class="n" name="desconto_{{ i }}" value="{{ campo('desconto_%d' % i, num(l.desconto) if l.desconto else '') }}" inputmode="decimal"></td>
+<td class="n"><input class="n" name="frete_{{ i }}" value="{{ campo('frete_%d' % i, num(l.frete) if l.frete else '') }}" inputmode="decimal"></td>
+{% else %}<td class="n">{{ num(l.quantidade) }}</td><td>{{ l.un_compra }}</td><td class="n">{{ brl(l.valor) }}</td><td class="n">{{ brl(l.desconto) }}</td><td class="n">{{ brl(l.frete + l.seguro + l.outras) }}</td>{% endif %}
+<td><select name="insumo_{{ i }}" class="{% if l.motivo and 'conferir' in l.motivo %}incerto{% endif %}"><option value="">— escolher —</option>
+{% set escolhido = campo('insumo_%d' % i, l.insumo) %}{% for o in opcoes %}<option value="{{ o[0] }}"{% if o[0] == escolhido %} selected{% endif %}>{{ o[1] }} ({{ o[2] }}){% if o[3] %} · exemplo{% endif %}</option>{% endfor %}</select>
+{% if l.motivo %}<br><small>{{ l.motivo }}</small>{% endif %}</td>
+<td style="white-space:nowrap"><input class="n{% if l.sugestao.incerto %} incerto{% endif %}" name="conteudo_{{ i }}" value="{{ campo('conteudo_%d' % i, num(l.sugestao.conteudo)) }}" inputmode="decimal">
+<select name="unc_{{ i }}"><option value="">?</option>{% set u = campo('unc_%d' % i, l.sugestao.un) %}{% for x in unidades %}<option{% if x == u %} selected{% endif %}>{{ x }}</option>{% endfor %}</select>
+<br><small>{{ l.sugestao.origem }}</small></td>
+<td><input type="date" name="vig_{{ i }}" value="{{ campo('vig_%d' % i, d.emissao) }}"></td>
+{% for t in tributos %}{% set x = l.tributos.get(t) %}<td class="trib">{% if x and x.valor %}R$ {{ brl(x.valor) }}{% if x.aliq is not none %} <small>({{ num(x.aliq) }}%)</small>{% endif %}
+{% set c = campo('cred_%s_%d' % (t, i), '') %}<select name="cred_{{ t }}_{{ i }}" aria-label="Crédito de {{ nomes[t] }}"><option value="">crédito não informado</option><option value="destacado"{% if c == 'destacado' %} selected{% endif %}>crédito = destacado</option><option value="zero"{% if c == 'zero' %} selected{% endif %}>sem crédito</option></select>
+<input name="credv_{{ t }}_{{ i }}" value="{{ campo('credv_%s_%d' % (t, i), '') }}" placeholder="ou valor do crédito" inputmode="decimal" aria-label="Valor do crédito de {{ nomes[t] }}">{% else %}<small>—</small>{% endif %}</td>{% endfor %}
+<td>{% if l.ja_lancado %}<span class="tag ok">já lançado</span>{% endif %}{% if l.aviso %}<span class="tag aviso">{{ l.aviso }}</span>{% endif %}{% if l.manual %}<small>linha para digitar</small>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+<p><button>Gravar preços</button> <small>Grava uma nova versão de cada insumo escolhido. Não lança compra nem crédito na Apuração mensal. O envio fica disponível por até 2 horas.</small></p>
+</section></form>
+{% else %}
+<section><p><a href="/#ins">Voltar a Insumos</a> e envie o documento.</p></section>
+{% endif %}
+</main></html>

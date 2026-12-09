@@ -26,6 +26,17 @@
 </form>
 </section>
 
+<section class="card" id="precos-documento" data-aba="ins" hidden>
+<h2 class="sec">Atualizar preços por documento</h2>
+<p class="sub">XML de NF-e (valores e tributos do documento) ou PDF de nota, orçamento ou tabela (só o texto, marcado para conferir; sem OCR para PDF digitalizado). Você escolhe o insumo, o conteúdo da embalagem e o crédito de cada tributo antes de gravar. Não lança compra nem crédito na Apuração mensal.</p>
+<form class="upl" method="post" action="/precos/documento" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="f">Tipo de documento<select name="fonte"><option value="nfe">Nota fiscal (XML ou PDF)</option><option value="orcamento">Orçamento (PDF)</option><option value="tabela">Tabela do fornecedor (PDF)</option></select></label>
+<label class="f">Documento (.xml ou .pdf)<input type="file" name="arquivo" accept=".xml,.pdf" required></label>
+<button class="btn pri">Ler documento</button>
+</form>
+</section>
+
 <section class="card" id="envio" data-aba="sim" hidden>
 <h2 class="sec">Documentos fiscais para a apuração mensal</h2>
 <p class="sub">Envie os documentos que completam ou complementam a apuração da CBS. Você confere cada item antes de registrar, e o resultado aparece na aba Apuração mensal.</p>
