@@ -10,7 +10,7 @@
   var KEY_ANTIGO = 'sim-cbs-paes-v1', KEY_UI = 'cbs-telas-v1';
   var HOJE = new Date().toISOString().slice(0, 10);
   var TABS = [['sim', 'Simulação'], ['prod', 'Produtos e receitas'], ['ins', 'Insumos'],
-    ['custos', 'Custos, tributos e margens'], ['par', 'Parâmetros'], ['apuracao', 'Apuração mensal']];
+    ['custos', 'Custos, tributos e margens'], ['comp', 'Comparação PIS/COFINS × CBS'], ['par', 'Parâmetros'], ['apuracao', 'Apuração mensal']];
 
   // ---------- utilidades ----------
   function esc(s) {
@@ -95,6 +95,9 @@
     P.regras.forEach(function (r) { if (falta('regra', r.id)) incluir('regra', r.id, JSON.parse(JSON.stringify(r)), true); });
     P.modulos.forEach(function (m) { if (falta('modulo', m.id)) incluir('modulo', m.id, JSON.parse(JSON.stringify(m)), true); });
     if (!todos('cenario').length && falta('cenario', P.cenario.id)) incluir('cenario', P.cenario.id, P.cenario, true);
+    // Comparação PIS/COFINS × CBS: alíquota da CBS e PIS/COFINS pagos, gravados na primeira edição.
+    if (falta('parametros', 'comparacao')) incluir('parametros', 'comparacao', {cbs: CBS_COMPARACAO}, true);
+    if (falta('parametros', 'pis-cofins-pagos')) incluir('parametros', 'pis-cofins-pagos', {meses: []}, true);
     var gerais = por('parametros', 'gerais') || {};
     var reais = todos('produto').concat(todos('insumo')).some(function (e) { return !e.dados.demo; });
     if (!reais && !gerais.sem_exemplo) {
@@ -267,12 +270,18 @@
     showPanels();
     if (TAB === 'apuracao') { v.innerHTML = ''; return; }
     if (ST.modo === 'carregando') { v.innerHTML = '<p class="sub">Carregando cadastros…</p>'; return; }
-    var E = estadoCalc(), X = contextos(E);
-    var cart = C.carteira(E, X.atual, X.cenario);
+    var E = estadoCalc(), X = contextos(E), cbs = null, cart;
+    if (TAB === 'comp') {
+      cbs = C.comAliquotaCbs(E, X.cenario, aliquotaComparacao());
+      cbs.aliquota = aliquotaComparacao();
+      E = cbs.estado;
+      cart = C.comparacao(E, X.atual, X.cenario);
+    } else cart = C.carteira(E, X.atual, X.cenario);
     var h = barra(E, X, cart);
     if (TAB === 'prod') h += viewProd(E, cart, X);
     else if (TAB === 'ins') h += viewIns(E, X);
     else if (TAB === 'custos') h += viewCustos(E, cart, X);
+    else if (TAB === 'comp') h += viewComp(E, cart, X, cbs);
     else if (TAB === 'par') h += viewPar(E, X);
     else h += viewSim(E, cart, X);
     v.innerHTML = h;
@@ -621,13 +630,7 @@
 
   // ---------- Insumos ----------
   function viewIns(E, X) {
-    var usos = {};
-    Object.keys(E.receitas).forEach(function (rid) {
-      var r = E.receitas[rid];
-      (r.itens || []).concat((r.adicionais || []).filter(function (x) { return x.incluir; })).forEach(function (i) {
-        if (i.insumo) { usos[i.insumo] = usos[i.insumo] || []; if (usos[i.insumo].indexOf(r.produto) < 0) usos[i.insumo].push(r.produto); }
-      });
-    });
+    var usos = usosInsumos(E);
     var b = UI.buscaIns.trim().toLowerCase();
     var lista = Object.keys(E.insumos).map(function (k) { return E.insumos[k]; })
       .filter(function (i) { return !b || (i.nome + ' ' + (i.codigo || '') + ' ' + (i.fornecedor || '')).toLowerCase().indexOf(b) >= 0; })
@@ -639,18 +642,18 @@
       var s = cA.pendencias.length || cC.pendencias.length ? 'pendente' : (cA.provisorio.length || cC.provisorio.length || i.classe_cbs === 'pendente' || i.credito_cbs === 'pendente') ? 'provisorio' : 'completo';
       var motivos = cA.pendencias.concat(cC.pendencias, cA.provisorio, cC.provisorio, i.classe_cbs === 'pendente' ? ['Classe de CBS a definir'] : [], i.credito_cbs === 'pendente' ? ['Crédito de CBS a validar'] : []);
       return '<tr class="lin' + (aberto ? ' aberta' : '') + '" data-acao="abrir-insumo" data-id="' + esc(i.id) + '" tabindex="0"><td class="fix1"><span class="seta">' + (aberto ? '▾' : '▸') + '</span> <b>' + esc(i.nome) + '</b>' + (i.demo ? ' <span class="chip demo">exemplo</span>' : '') +
-        '</td><td>' + esc(i.codigo || '') + '</td><td>' + esc(i.fornecedor || '') + '</td><td>' + esc(i.categoria || '') + '</td><td>' + esc(i.un) + '</td><td>' + esc(C.CLASSES[i.classe_cbs || 'pendente']) + '</td><td>' + esc({integral: 'Integral', parcial: 'Parcial ' + F.n(i.credito_cbs_pct, 0) + '%', inexistente: 'Sem crédito', pendente: 'A validar'}[i.credito_cbs || 'pendente']) + '</td>' +
+        '</td><td>' + esc(i.codigo || '') + '</td><td>' + esc(i.fornecedor || '') + '</td><td>' + esc(i.categoria || '') + '</td><td>' + esc(i.un) + '</td><td>' + esc(C.PIS_COFINS[i.pis_cofins || 'pendente']) + '</td><td>' + esc(C.CLASSES[i.classe_cbs || 'pendente']) + '</td><td>' + esc({integral: 'Integral', parcial: 'Parcial ' + F.n(i.credito_cbs_pct, 0) + '%', inexistente: 'Sem crédito', pendente: 'A validar'}[i.credito_cbs || 'pendente']) + '</td>' +
         '<td>' + (cA.preco ? dataBr(cA.preco.vigencia) + ' · ' + esc(fonte(cA.preco.fonte)) : '<span class="chip err">sem preço</span>') + '</td>' +
         td(cA.bruto, 4) + td(cA.creditos, 4) + td(cA.liquido, 4, {cls: 'forte'}) + td(cC.liquido, 4, {cls: 'forte'}) + td(cA.liquido == null || cC.liquido == null ? null : cC.liquido - cA.liquido, 4, {sinal: true}) +
         td((usos[i.id] || []).length, 0) + '<td>' + situacao(s, motivos) + '</td></tr>' +
-        (aberto ? '<tr class="ficha-lin"><td colspan="15">' + fichaInsumo(E, i, X, usos[i.id] || []) + '</td></tr>' : '');
+        (aberto ? '<tr class="ficha-lin"><td colspan="16">' + fichaInsumo(E, i, X, usos[i.id] || []) + '</td></tr>' : '');
     }).join('');
     return '<h2 class="sec">Insumos e matérias-primas</h2>' +
       '<p class="sub">Cadastro central: o preço vigente de cada insumo alimenta todas as receitas que o usam. Valores em R$ por unidade de consumo. O imposto destacado na compra só vira crédito quando informado como apropriável.</p>' +
       '<div class="ferr"><input id="buscaIns" type="search" placeholder="Buscar insumo, código ou fornecedor" value="' + esc(UI.buscaIns) + '" aria-label="Buscar insumo">' +
       '<span class="hint">' + lista.length + ' insumos · ' + semPreco + ' sem preço vigente em ' + esc(F.comp(UI.comp)) + '</span>' + btn('novo-insumo', 'Novo insumo') + '</div>' +
-      '<div class="tw' + (UI.insAberto ? '' : ' alta') + '" data-rola="ins"><table class="grade sel"><thead><tr><th class="fix1">Insumo</th><th>Código</th><th>Fornecedor</th><th>Categoria</th><th>Un.</th><th>Classe CBS</th><th>Crédito CBS</th><th>Preço vigente</th><th class="n">Bruto atual</th><th class="n">Créditos atuais</th><th class="n">Líquido atual</th><th class="n">Líquido no cenário</th><th class="n">Diferença</th><th class="n">Produtos</th><th>Situação</th></tr></thead><tbody>' +
-      (linhas || '<tr><td colspan="15">Nenhum insumo.</td></tr>') + '</tbody></table></div>';
+      '<div class="tw' + (UI.insAberto ? '' : ' alta') + '" data-rola="ins"><table class="grade sel"><thead><tr><th class="fix1">Insumo</th><th>Código</th><th>Fornecedor</th><th>Categoria</th><th>Un.</th><th>PIS/COFINS na compra</th><th>Classe CBS</th><th>Crédito CBS</th><th>Preço vigente</th><th class="n">Bruto atual</th><th class="n">Créditos atuais</th><th class="n">Líquido atual</th><th class="n">Líquido no cenário</th><th class="n">Diferença</th><th class="n">Produtos</th><th>Situação</th></tr></thead><tbody>' +
+      (linhas || '<tr><td colspan="16">Nenhum insumo.</td></tr>') + '</tbody></table></div>';
   }
   var TRIBS_COMPRA = ['icms', 'pis', 'cofins', 'ipi', 'st', 'cbs', 'ibs'];
   var FONTES = {manual: 'Lançamento manual', nfe: 'Nota fiscal', orcamento: 'Orçamento', tabela: 'Tabela do fornecedor', pdf: 'PDF', migracao: 'Simulador anterior'};
@@ -669,6 +672,7 @@
       kv('Categoria', sel(ki('categoria'), i.categoria || 'ingrediente', [['ingrediente', 'Ingrediente'], ['embalagem', 'Embalagem'], ['outro', 'Outro']], {rot: 'Categoria'})) +
       kv('Unidade de consumo', sel(ki('un'), i.un, C.UNIDADES.map(function (u) { return [u, u]; }), {rot: 'Unidade de consumo'})) +
       kv('Densidade (kg por litro)', inp(ki('densidade'), i.densidade, {t: 'num', rot: 'Densidade', ph: 'só se houver'})) +
+      kv('PIS/COFINS na compra', sel(ki('pis_cofins'), i.pis_cofins || 'pendente', Object.keys(C.PIS_COFINS).map(function (k) { return [k, C.PIS_COFINS[k]]; }), {rot: 'PIS/COFINS na compra'})) +
       kv('Classe de CBS/IBS na compra', sel(ki('classe_cbs'), i.classe_cbs || 'pendente', Object.keys(C.CLASSES).map(function (k) { return [k, C.CLASSES[k]]; }), {rot: 'Classe CBS'})) +
       kv('Crédito de CBS apropriável', sel(ki('credito_cbs'), i.credito_cbs || 'pendente', [['pendente', 'A validar'], ['integral', 'Integral'], ['parcial', 'Parcial'], ['inexistente', 'Sem crédito']], {rot: 'Crédito CBS'}) +
         (i.credito_cbs === 'parcial' ? ' ' + inp(ki('credito_cbs_pct'), i.credito_cbs_pct, {t: 'num', rot: 'Percentual', w: '60px'}) + '%' : '')) +
@@ -795,6 +799,171 @@
         return '<tr' + (tipo === 's' ? ' class="sub"' : tipo === 'i' || tipo === 'ti' ? ' class="info"' : '') + '><td class="fix1">' + esc(r) + '</td>' + cel(va, !!x) + cel(vc, !!y) + (tipo === 'p' ? '<td class="n">' + (dif == null ? '—' : F.n(dif * 100, 2) + ' p.p.') + '</td>' : td(dif, 4, {sinal: true})) + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
+
+  // ---------- Comparação PIS/COFINS × CBS ----------
+  var CBS_COMPARACAO = 10.5;
+  function aliquotaComparacao() {
+    var v = C.num((por('parametros', 'comparacao') || {}).cbs);
+    return v == null ? CBS_COMPARACAO : v;
+  }
+  function usosInsumos(E) {
+    var usos = {};
+    Object.keys(E.receitas).forEach(function (rid) {
+      var r = E.receitas[rid];
+      (r.itens || []).concat((r.adicionais || []).filter(function (x) { return x.incluir; })).forEach(function (i) {
+        if (i.insumo) { usos[i.insumo] = usos[i.insumo] || []; if (usos[i.insumo].indexOf(r.produto) < 0) usos[i.insumo].push(r.produto); }
+      });
+    });
+    return usos;
+  }
+  /* Valor parcial (falta custo de algum insumo): em itálico, com a lista do que falta no título. */
+  function tdMp(v, mp, d, o) {
+    if (mp && !mp.completo && v != null && isFinite(v)) {
+      return '<td class="n parc" title="' + esc('Parcial: sem custo de ' + mp.semCusto.join(', ')) + '">' + F.n(v, d == null ? 4 : d) + '²</td>';
+    }
+    return td(v, d == null ? 4 : d, o);
+  }
+  function viewComp(E, cart, X, cbs) {
+    var kp = function (c) { return kk('parametros', 'comparacao', c); };
+    var kg = function (c) { return kk('parametros', 'pis-cofins-pagos', c); };
+    var analises = cart.analises.slice().sort(ordemNome);
+    var ibsR = C.regras(E, 'ibs', X.cenario, null)[0];
+    var usos = usosInsumos(E);
+
+    // Insumos: classificação de PIS/COFINS na compra
+    var insumos = Object.keys(E.insumos).map(function (k) { return E.insumos[k]; })
+      .filter(function (i) { return !i.demo || usos[i.id]; })
+      .sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+    var cont = {tributado: 0, sem_credito: 0, pendente: 0};
+    insumos.forEach(function (i) { var t = i.pis_cofins || 'pendente'; cont[t === 'tributado' ? 'tributado' : t === 'pendente' ? 'pendente' : 'sem_credito']++; });
+
+    // Totais mensais do modelo (só produtos com preço, volume e custo completos)
+    var mod = {n: 0, pc: 0, cbs: 0}, completos = 0;
+    analises.forEach(function (a) {
+      if (a.mpA.completo && a.mpC.completo && a.mpA.liquido != null && a.mpC.liquido != null) completos++;
+      var vol = C.num(a.produto.volume);
+      if (vol > 0 && a.pc.saldo != null && a.cbsIbs.saldo != null) { mod.n++; mod.pc += vol * a.pc.saldo; mod.cbs += vol * a.cbsIbs.saldo; }
+    });
+    var meses = (pagos().meses || []);
+    var mInf = meses.filter(function (m) { return C.num(m.pis) != null || C.num(m.cofins) != null; });
+    var totPago = mInf.reduce(function (s, m) { return s + (C.num(m.pis) || 0) + (C.num(m.cofins) || 0); }, 0);
+    var recInf = mInf.filter(function (m) { return C.num(m.receita) > 0; });
+    var media = mInf.length ? totPago / mInf.length : null;
+    var efetiva = recInf.length ? recInf.reduce(function (s, m) { return s + (C.num(m.pis) || 0) + (C.num(m.cofins) || 0); }, 0) /
+      recInf.reduce(function (s, m) { return s + m.receita; }, 0) : null;
+
+    var aviso = cbs.aplicada ? '' : '<div class="aviso err" role="alert"><b>O cenário escolhido não tem CBS exigível.</b> ' +
+      (cbs.regra && cbs.regra.desligada ? 'A CBS está desligada neste cenário (Parâmetros).' : 'Escolha um cenário a partir de 2027 no seletor acima; em 2026 a CBS é só de teste.') + '</div>';
+    var h = '<h2 class="sec">Comparação PIS/COFINS × CBS</h2>' +
+      '<p class="sub">Mesma composição de custo das receitas nos dois regimes. Hoje, só os insumos tributados geram crédito de PIS/COFINS; isentos, com alíquota zero ou suspensos entram pelo valor cheio. Na reforma, a CBS usa a alíquota abaixo, com as reduções por classe do produto e do insumo e a hipótese de preço dos fornecedores do cenário. Valores em R$ por unidade comercial.</p>' + aviso +
+      '<div class="ferr"><label>Alíquota de CBS (%) ' + inp(kp('cbs'), aliquotaComparacao(), {t: 'num', rot: 'Alíquota de CBS da comparação', w: '70px'}) + '</label>' +
+      '<span class="hint">Regra de base: ' + esc(cbs.base ? cbs.base.nome + ' (' + F.aliq(cbs.base.aliquota) + ')' : cbs.regra ? cbs.regra.nome : 'nenhuma') +
+      ' · IBS no cenário: ' + esc(ibsR ? F.aliq(ibsR.aliquota) + (ibsR.desligada ? ' (desligado)' : '') : 'não incide') +
+      ' · reduções da CBS: 60%, 30% e zero conforme a classe · referência da comparação: ' + F.aliq(CBS_COMPARACAO) + '</span></div>' +
+      '<div class="kpis">' +
+      kpi('Insumos por PIS/COFINS na compra', cont.tributado + ' com crédito · ' + cont.sem_credito + ' sem', cont.pendente + ' a classificar (crédito considerado zero, custo provisório)') +
+      kpi('Produtos com custo completo', completos + ' de ' + analises.length, 'Os demais mostram totais parciais (²): falta preço de algum insumo') +
+      kpi('PIS/COFINS pago pela Caseirinho', media == null ? '—' : F.brl(media, 0) + '/mês', mInf.length ? 'Média de ' + mInf.length + ' mês(es) informados' + (efetiva == null ? '' : ' · ' + F.pct(efetiva, 2) + ' da receita') : 'Informe os valores pagos no fim desta aba') +
+      kpi('Modelo: PIS/COFINS → CBS+IBS', mod.n ? F.brl(mod.pc, 0) + ' → ' + F.brl(mod.cbs, 0) : '—', mod.n ? 'Saldo mensal de ' + mod.n + ' produto(s) com preço e volume' : 'Exige preço de venda e volume mensal dos produtos') + '</div>';
+
+    // 1. Preço de custo: matéria-prima
+    var l1 = analises.map(function (a) {
+      var A = a.mpA, Cc = a.mpC, p = a.produto;
+      var dif = A.liquido == null || Cc.liquido == null ? null : Cc.liquido - A.liquido;
+      var difPct = dif == null || !A.liquido ? null : dif / A.liquido;
+      var massa = A.massa.total ? A.massa.comCusto / A.massa.total : null;
+      var parcial = !A.completo || !Cc.completo;
+      return '<tr><td class="fix1"><b>' + esc(p.nome) + '</b>' + chipsProduto(p) + '<div class="hint">' + esc(unidadeTxt(p)) + '</div></td>' +
+        tdMp(A.bruto, A) + tdMp(A.grupos.tributado, A) + tdMp(A.grupos.sem_credito, A) + tdMp(A.grupos.pendente, A) +
+        tdMp(A.credPc, A) + tdMp(A.credIcms, A) + tdMp(A.liquido, A, 4, {cls: 'forte'}) +
+        tdMp(Cc.bruto, Cc) + tdMp(Cc.credCbs, Cc) + tdMp(Cc.credIbs, Cc) + tdMp(Cc.credIcms, Cc) + tdMp(Cc.liquido, Cc, 4, {cls: 'forte'}) +
+        (parcial ? '<td class="n hint">—</td><td class="n hint">—</td>' : td(dif, 4, {sinal: true}) + '<td class="n">' + (difPct == null ? '—' : (difPct > 0 ? '+' : '') + F.pct(difPct, 1)) + '</td>') +
+        '<td class="n">' + (massa == null ? '—' : F.pct(massa, 0)) + '</td>' +
+        '<td>' + situacao(a.situacao, a.pendencias.concat(a.provisorio)) + '</td></tr>';
+    }).join('');
+    h += '<h3>Preço de custo: matéria-prima por unidade</h3>' +
+      '<p class="hint">Com crédito integral, a CBS paga na compra volta como crédito: o custo líquido na reforma muda pela hipótese de preço dos fornecedores (' +
+      esc(cart.hipoteses.filter(function (x) { return x.indexOf('fornecedores') >= 0; }).join('; ') || 'ver Parâmetros') +
+      ') e pelos insumos sem crédito ou com crédito parcial, não pela alíquota. A alíquota pesa no débito sobre a venda (tabela seguinte).</p>' +
+      '<div class="tw" data-rola="comp1"><table class="grade comp"><thead>' +
+      '<tr class="grupos"><th class="fix1"></th><th colspan="7" class="g1">Hoje: ' + esc(X.atual.rotulo) + ' · PIS/COFINS</th><th colspan="5" class="g1">Reforma: ' + esc(X.cenario.rotulo) + ' · CBS ' + F.aliq(cbs.aliquota) + '</th><th colspan="2">Diferença</th><th colspan="2"></th></tr>' +
+      '<tr><th class="fix1">Produto</th><th class="n">Matéria-prima bruta</th><th class="n">Insumos com crédito PIS/COFINS</th><th class="n">Insumos sem crédito (isentos, zero)</th><th class="n">Insumos a classificar</th><th class="n">(−) Crédito PIS/COFINS</th><th class="n">(−) Crédito ICMS</th><th class="n">= Custo líquido hoje</th>' +
+      '<th class="n">Matéria-prima bruta</th><th class="n">(−) Crédito CBS</th><th class="n">(−) Crédito IBS</th><th class="n">(−) Crédito ICMS</th><th class="n">= Custo líquido na reforma</th>' +
+      '<th class="n">R$</th><th class="n">%</th><th class="n">Massa com custo</th><th>Situação</th></tr></thead><tbody>' +
+      (l1 || '<tr><td colspan="17">Nenhum produto.</td></tr>') + '</tbody></table></div>';
+
+    // 2. Carga federal por unidade: PIS/COFINS hoje × CBS+IBS
+    var tot2 = {n: 0, dif: 0};
+    var l2 = analises.map(function (a) {
+      var A = a.atual, Cn = a.cenario, vol = C.num(a.produto.volume);
+      var dif = a.pc.saldo == null || a.cbsIbs.saldo == null ? null : a.cbsIbs.saldo - a.pc.saldo;
+      var mes = dif == null || !(vol > 0) ? null : dif * vol;
+      if (mes != null) { tot2.n++; tot2.dif += mes; }
+      return '<tr><td class="fix1"><b>' + esc(a.produto.nome) + '</b>' + chipsProduto(a.produto) + '<div class="hint">' + esc(C.CLASSES[a.produto.classe_cbs || 'pendente']) + '</div></td>' +
+        td(A.B, 4) + td(a.pc.debito, 4) + td(a.pc.credito, 4) + td(a.pc.saldo, 4, {cls: 'forte'}) + tdPct(A.B ? div0(a.pc.saldo, A.B) : null, 2) +
+        td(Cn.B, 4) + td(a.cbsIbs.debito, 4) + td(a.cbsIbs.credito, 4) + td(a.cbsIbs.saldo, 4, {cls: 'forte'}) + tdPct(Cn.B ? div0(a.cbsIbs.saldo, Cn.B) : null, 2) +
+        td(dif, 4, {sinal: true}) + td(vol, 0) + td(mes, 2, {sinal: true}) +
+        '<td>' + situacao(a.situacao, a.pendencias.concat(a.provisorio)) + '</td></tr>';
+    }).join('');
+    h += '<h3>Carga federal por unidade: PIS/COFINS hoje × CBS e IBS na reforma</h3>' +
+      '<p class="hint">Débito sobre o preço de venda sem ICMS menos os créditos dos insumos. Exige preço de venda (Produtos e receitas). No cenário, o preço segue o modo escolhido em cada produto (padrão: mesmo total cobrado do cliente).</p>' +
+      '<div class="tw" data-rola="comp2"><table class="grade comp"><thead>' +
+      '<tr class="grupos"><th class="fix1"></th><th colspan="5" class="g1">Hoje · PIS/COFINS</th><th colspan="5" class="g1">Reforma · CBS ' + F.aliq(cbs.aliquota) + ' + IBS</th><th colspan="3">Diferença</th><th></th></tr>' +
+      '<tr><th class="fix1">Produto</th><th class="n">Preço-base</th><th class="n">Débito</th><th class="n">(−) Crédito</th><th class="n">= Líquido</th><th class="n">% do preço</th>' +
+      '<th class="n">Preço-base</th><th class="n">Débito</th><th class="n">(−) Crédito</th><th class="n">= Líquido</th><th class="n">% do preço</th>' +
+      '<th class="n">Por unidade</th><th class="n">Volume/mês</th><th class="n">No mês</th><th>Situação</th></tr></thead><tbody>' + l2 +
+      (tot2.n ? '<tr class="tot"><td class="fix1">Total mensal (' + tot2.n + ' produtos)</td><td colspan="12"></td>' + td(tot2.dif, 2, {sinal: true}) + '<td></td></tr>' : '') +
+      '</tbody></table></div>';
+
+    // 3. Insumos: classificação na compra
+    var l3 = insumos.map(function (i) {
+      var cA = C.custoInsumo(E, i, X.atual), cC = C.custoInsumo(E, i, X.cenario), ki = function (c) { return kk('insumo', i.id, c); };
+      var doc = cA.preco && cA.preco.documento;
+      var credPc = cA.preco ? (cA.cred.pis || 0) + (cA.cred.cofins || 0) : null;
+      var credCbs = cC.preco ? soma([cC.cred.cbs, cC.cred.ibs]) : null;
+      var pend = (i.pis_cofins || 'pendente') === 'pendente';
+      return '<tr' + (pend ? ' class="pend"' : '') + '><td class="fix1"><b>' + esc(i.nome) + '</b>' + (i.demo ? ' <span class="chip demo">exemplo</span>' : '') + '</td>' +
+        '<td>' + esc((doc && doc.ncm) || '') + '</td>' +
+        '<td>' + (cA.preco ? dataBr(cA.preco.vigencia) + ' · ' + esc(fonte(cA.preco.fonte)) : '<span class="chip err">sem preço</span>') + '</td>' + td(cA.bruto, 4) +
+        '<td>' + sel(ki('pis_cofins'), i.pis_cofins || 'pendente', Object.keys(C.PIS_COFINS).map(function (k) { return [k, C.PIS_COFINS[k]]; }), {rot: 'PIS/COFINS na compra de ' + i.nome}) + '</td>' +
+        td(credPc, 4) + (cA.pisCofins && cA.pisCofins.fonte === 'documento' ? '<td class="hint">do documento</td>' : '<td></td>') +
+        '<td>' + sel(ki('classe_cbs'), i.classe_cbs || 'pendente', Object.keys(C.CLASSES).map(function (k) { return [k, C.CLASSES[k]]; }), {rot: 'Classe CBS de ' + i.nome}) + '</td>' +
+        '<td>' + sel(ki('credito_cbs'), i.credito_cbs || 'pendente', [['pendente', 'A validar'], ['integral', 'Integral'], ['parcial', 'Parcial'], ['inexistente', 'Sem crédito']], {rot: 'Crédito CBS de ' + i.nome}) + '</td>' +
+        td(credCbs, 4) + td(cA.liquido, 4, {cls: 'forte'}) + td(cC.liquido, 4, {cls: 'forte'}) + td((usos[i.id] || []).length, 0) + '</tr>';
+    }).join('');
+    h += '<h3>Insumos: PIS/COFINS e CBS na compra</h3>' +
+      '<p class="hint">Classifique cada insumo (vale para todas as abas). Tributado: crédito de 1,65% + 7,6% sobre o custo de aquisição sem o ICMS destacado (Lei 14.592/2023), salvo quando o crédito foi informado no documento. Isento, alíquota zero, suspenso ou sem direito: sem crédito (Leis 10.637/2002 e 10.833/2003, art. 3º, § 2º, II). Linhas em destaque ainda estão a classificar. Confirme com a contabilidade: o NCM ajuda, mas o enquadramento depende do produto e do fornecedor.</p>' +
+      '<div class="tw" data-rola="comp3"><table class="grade comp"><thead><tr><th class="fix1">Insumo</th><th>NCM (nota vigente)</th><th>Preço vigente</th><th class="n">Bruto hoje</th><th>PIS/COFINS na compra</th><th class="n">Crédito PIS/COFINS</th><th></th><th>Classe CBS/IBS</th><th>Crédito de CBS</th><th class="n">Crédito CBS+IBS (reforma)</th><th class="n">Líquido hoje</th><th class="n">Líquido na reforma</th><th class="n">Produtos</th></tr></thead><tbody>' +
+      (l3 || '<tr><td colspan="13">Nenhum insumo.</td></tr>') + '</tbody></table></div>';
+
+    // 4. PIS/COFINS pagos pela Caseirinho
+    var l4 = meses.map(function (m, n) {
+      var tot = (C.num(m.pis) || 0) + (C.num(m.cofins) || 0), temValor = C.num(m.pis) != null || C.num(m.cofins) != null;
+      return '<tr><td>' + inp(kg('meses.' + n + '.mes'), m.mes, {t: 'comp', rot: 'Competência'}) + '</td>' +
+        '<td class="n">' + inp(kg('meses.' + n + '.receita'), m.receita, {t: 'num', rot: 'Receita bruta', w: '110px', ph: 'opcional'}) + '</td>' +
+        '<td class="n">' + inp(kg('meses.' + n + '.pis'), m.pis, {t: 'num', rot: 'PIS pago', w: '100px'}) + '</td>' +
+        '<td class="n">' + inp(kg('meses.' + n + '.cofins'), m.cofins, {t: 'num', rot: 'COFINS paga', w: '100px'}) + '</td>' +
+        td(temValor ? tot : null) + tdPct(C.num(m.receita) > 0 && temValor ? tot / m.receita : null, 2) +
+        '<td>' + inp(kg('meses.' + n + '.fonte'), m.fonte, {rot: 'Fonte', w: '220px', ph: 'EFD-Contribuições, DARF…'}) + '</td>' +
+        '<td class="acoes">' + btn('remover-mes-pc', '×', {i: n, cls: 'del', titulo: 'Remover este mês'}) + '</td></tr>';
+    }).join('');
+    h += '<div class="card"><h3>PIS/COFINS pagos pela Caseirinho</h3>' +
+      '<p class="hint">Valores efetivamente apurados e recolhidos por competência (EFD-Contribuições ou DARF), já líquidos dos créditos. Servem para conferir o modelo: a estimativa por produto só cobre o que tem preço de venda e volume, sem outras receitas e créditos da empresa.</p>' +
+      '<div class="tw"><table class="grade"><thead><tr><th>Competência</th><th class="n">Receita bruta (R$)</th><th class="n">PIS pago (R$)</th><th class="n">COFINS paga (R$)</th><th class="n">Total</th><th class="n">% da receita</th><th>Fonte</th><th></th></tr></thead><tbody>' +
+      (l4 || '<tr><td colspan="8">Nenhum mês informado.</td></tr>') + '</tbody></table></div>' +
+      '<div class="row">' + btn('novo-mes-pc', 'Adicionar mês') + '</div>' +
+      '<table class="grade res"><tbody>' +
+      '<tr><td>PIS/COFINS pago, média mensal</td>' + td(media, 2) + '</tr>' +
+      '<tr><td>Carga efetiva paga (÷ receita bruta informada)</td>' + tdPct(efetiva, 2) + '</tr>' +
+      '<tr><td>Modelo: PIS/COFINS líquido dos produtos com preço e volume (' + mod.n + ')</td>' + td(mod.n ? mod.pc : null, 2) + '</tr>' +
+      '<tr><td>Modelo: CBS + IBS líquidos no cenário, mesmos produtos</td>' + td(mod.n ? mod.cbs : null, 2) + '</tr>' +
+      '<tr class="sub"><td>Diferença: pago − modelo (PIS/COFINS)</td>' + td(media == null || !mod.n ? null : media - mod.pc, 2, {sinal: true}) + '</tr>' +
+      '</tbody></table></div>' +
+      '<p class="hint">² Total parcial: falta custo de algum insumo (passe o mouse para ver quais). Crédito de ICMS: só o informado como apropriável no documento. A comparação não grava nada na Apuração mensal; a alíquota e as classificações ficam salvas nos cadastros, com histórico.</p>';
+    return h;
+  }
+  function div0(a, b) { return a == null || b == null || !b ? null : a / b; }
+  function pagos() { return por('parametros', 'pis-cofins-pagos') || {meses: []}; }
 
   // ---------- Parâmetros ----------
   function viewPar(E, X) {
@@ -1007,7 +1176,7 @@
     'novo-insumo': function () {
       var id = uid('i-');
       incluir('insumo', id, {codigo: '', nome: 'Novo insumo', apelidos: [], fornecedor: '', categoria: 'ingrediente', un: 'kg', densidade: null,
-        classe_cbs: 'pendente', credito_cbs: 'pendente', credito_cbs_pct: null, precos: [], origem: {tipo: 'tela'}, demo: false, obs: ''});
+        pis_cofins: 'pendente', classe_cbs: 'pendente', credito_cbs: 'pendente', credito_cbs_pct: null, precos: [], origem: {tipo: 'tela'}, demo: false, obs: ''});
       marcar('insumo', id); UI.insAberto = id; UI.buscaIns = ''; redesenhar();
     },
     'excluir-insumo': function (b) {
@@ -1090,6 +1259,20 @@
             lb_atual: a.atual.lb, lb_cenario: a.cenario.lb, mb_atual: a.atual.mb, mb_cenario: a.cenario.mb, neutro: a.neutro.T};
         })});
       marcar('simulacao', id); redesenhar();
+    },
+    'novo-mes-pc': function () {
+      var d = pagos(), usados = (d.meses || []).map(function (m) { return m.mes; });
+      var mes = UI.comp;
+      while (usados.indexOf(mes) >= 0) { var a = Number(mes.slice(0, 4)), m = Number(mes.slice(5, 7)) - 1; if (!m) { a--; m = 12; } mes = a + '-' + ('0' + m).slice(-2); }
+      d.meses = (d.meses || []).concat([{mes: mes, receita: null, pis: null, cofins: null, fonte: ''}]);
+      d.meses.sort(function (x, y) { return String(y.mes).localeCompare(String(x.mes)); });
+      marcar('parametros', 'pis-cofins-pagos'); redesenhar();
+    },
+    'remover-mes-pc': function (b) {
+      var d = pagos(), n = Number(b.dataset.i);
+      if (!confirm('Remover este mês? A versão anterior fica no histórico do banco.')) return;
+      d.meses = (d.meses || []).filter(function (m, i) { return i !== n; });
+      marcar('parametros', 'pis-cofins-pagos'); redesenhar();
     },
     'ver-simulacao': function (b) { UI.simAberta = UI.simAberta === b.dataset.id ? null : b.dataset.id; redesenhar(); },
     'previa-migracao': function () { previaMigracao(); redesenhar(); },

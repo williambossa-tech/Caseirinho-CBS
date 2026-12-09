@@ -92,6 +92,8 @@ table.grade{border-collapse:separate;border-spacing:0;width:max-content;min-widt
 .grade.comp .fix1{min-width:230px;max-width:230px;width:230px}
 .grade.comp .fix2{position:sticky;left:230px;z-index:2;box-shadow:1px 0 0 var(--rule);min-width:84px}
 .grade.comp thead .fix2{z-index:4}
+.grade td.parc{color:var(--muted);font-style:italic}
+.grade tr.pend td{background:var(--warn)}
 .grade .g1{border-left:2px solid #b9c7c2}
 .grade td.forte{font-weight:700}
 .grade .neg{color:var(--badink)}

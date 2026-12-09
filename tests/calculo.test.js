@@ -305,5 +305,86 @@ test('preço lido de PDF sem tributos fica provisório até a revisão, sem inve
   perto(c.bruto, 4.2); perto(c.liquido, 4.2);
   assert.ok(c.provisorio.some(t => t.includes('tributos e créditos do documento ainda não informados')));
   delete ins.precos[0].tributos_pendentes;  // revisado na aba Insumos
+  const revisado = C.custoInsumo({regras: PADROES.regras}, ins, ATUAL);
+  assert.deepEqual(revisado.provisorio, ['Açúcar: PIS/COFINS na compra a classificar (crédito considerado zero)']);
+  ins.pis_cofins = 'aliquota_zero';  // classificado: sem crédito e sem pendência
   assert.equal(C.custoInsumo({regras: PADROES.regras}, ins, ATUAL).provisorio.length, 0);
+});
+
+// Sal fictício: 25 kg por R$ 100, ICMS destacado 12 (crédito 12), sem PIS/COFINS no documento.
+function sal(campos) {
+  return Object.assign({id: 'sal', nome: 'Sal', un: 'kg', classe_cbs: 'padrao', credito_cbs: 'integral',
+    precos: [preco({conteudo: 25, un_conteudo: 'kg', valor: 100, tributos: {icms: {valor: 12, credito: 12}}})]}, campos);
+}
+
+test('PIS/COFINS pela classificação do insumo: tributado gera crédito sobre a base sem ICMS; os demais não', () => {
+  const e = {regras: PADROES.regras};
+  // Base 100 − 12 = 88; PIS 1,65% = 1,452; COFINS 7,6% = 6,688. Líquido = (100 − 12 − 1,452 − 6,688) ÷ 25 = 3,1944.
+  const t = C.custoInsumo(e, sal({pis_cofins: 'tributado'}), ATUAL);
+  perto(t.cred.pis * 25, 1.452); perto(t.cred.cofins * 25, 6.688); perto(t.liquido, 3.1944);
+  assert.equal(t.pisCofins.fonte, 'classificacao'); assert.deepEqual(t.provisorio, []);
+  for (const tipo of ['aliquota_zero', 'isento', 'suspenso', 'sem_credito']) {
+    const z = C.custoInsumo(e, sal({pis_cofins: tipo}), ATUAL);
+    perto(z.liquido, 3.52); assert.equal(z.cred.pis, 0); assert.deepEqual(z.provisorio, []);
+  }
+  const p = C.custoInsumo(e, sal(), ATUAL);
+  perto(p.liquido, 3.52); assert.ok(p.provisorio[0].includes('a classificar'));
+  // Crédito informado no documento prevalece sobre a classificação (aqui só o de PIS).
+  const doc = sal({pis_cofins: 'tributado'});
+  doc.precos[0].tributos.pis = {valor: 1.65, credito: 1};
+  const d = C.custoInsumo(e, doc, ATUAL);
+  perto(d.cred.pis * 25, 1); perto(d.cred.cofins * 25, 6.688);
+  // No cenário da reforma não há crédito de PIS/COFINS, qualquer que seja a classificação.
+  const r = C.custoInsumo(e, sal({pis_cofins: 'tributado'}), C.contexto('2027-01', cenario()));
+  assert.equal(r.cred.pis, 0); assert.equal(r.cred.cofins, 0);
+});
+
+test('repasse do PIS/COFINS sem destaque no documento: estimado pela classificação e marcado provisório', () => {
+  const e = {regras: PADROES.regras};
+  const ctx = C.contexto('2027-01', cenario({fornecedor: {modo: 'ajustado', repasse: 100}}));
+  // Embutido estimado = 88 × 9,25% = 8,14; preço considerado = (100 − 8,14) ÷ 25 = 3,6744.
+  const c = C.custoInsumo(e, sal({pis_cofins: 'tributado'}), ctx);
+  perto(c.considerado, 3.6744);
+  assert.ok(c.provisorio.some(t => t.includes('estimado pela classificação')));
+  perto(C.custoInsumo(e, sal({pis_cofins: 'aliquota_zero'}), ctx).considerado, 4);  // sem PIS/COFINS, nada a repassar
+});
+
+test('alíquota de CBS da comparação: regra própria do cenário com a alíquota escolhida', () => {
+  const e = estadoBase();
+  const ctx = C.contexto('2027-01', cenario());
+  const x = C.comAliquotaCbs(e, ctx, 10.5);
+  assert.equal(x.aplicada, true);
+  assert.equal(C.regras(x.estado, 'cbs', ctx, null)[0].id, 'cbs-comparacao');
+  assert.equal(C.regras(e, 'cbs', ctx, null)[0].id, 'cbs-2027-2028');  // o estado original não muda
+  // Fermento: base 211,20 × 10,5% = 22,176 (era 23,6544 com 11,2%).
+  const f = C.custoReceita(x.estado, x.estado.produtos.p1, ctx).linhas[1].custo;
+  perto(f.calc.cbs.valor * 10, 22.176);
+  assert.equal(C.comAliquotaCbs(e, ATUAL, 10.5).aplicada, false);  // sem cenário
+  assert.equal(C.comAliquotaCbs(e, C.contexto('2026-06', cenario({competencia: '2026-06'})), 10.5).aplicada, false);  // CBS de teste não exigível
+  const desl = cenario({regras: {'cbs-2027-2028': {ativo: false}}});
+  assert.equal(C.comAliquotaCbs(e, C.contexto('2027-01', desl), 10.5).aplicada, false);  // CBS desligada no cenário
+});
+
+test('comparação: matéria-prima separada pela classificação de PIS/COFINS e carga federal por unidade', () => {
+  const e = estadoBase();
+  e.insumos.farinha.pis_cofins = 'aliquota_zero'; e.insumos.fermento.pis_cofins = 'tributado';
+  const ctxC = C.contexto('2027-01', cenario());
+  const x = C.comAliquotaCbs(e, ctxC, 10.5);
+  const cart = C.comparacao(x.estado, ATUAL, ctxC);
+  const a = cart.analises[0];
+  // Por unidade (lote de 20): farinha 40 ÷ 20 = 2; fermento 4,8 ÷ 20 = 0,24; embalagem 7,98 ÷ 20 = 0,399.
+  perto(a.mpA.grupos.sem_credito, 2); perto(a.mpA.grupos.tributado, 0.24); perto(a.mpA.grupos.pendente, 0.399);
+  perto(a.mpA.bruto, 2.639); assert.equal(a.mpA.completo, true);
+  // Créditos de PIS/COFINS dos documentos: (0,2 × 1,9536 + 20 × 0,030932) ÷ 20 = 0,050468.
+  perto(a.mpA.credPc, 0.050468); perto(a.pc.credito, 0.050468);
+  perto(a.mpA.liquido, a.custoA.unidade.liquido);
+  // Débito: preço 5, ICMS 12% (0,60) fora da base; PIS/COFINS 9,25% × 4,40 = 0,407.
+  perto(a.pc.debito, 0.407); perto(a.pc.saldo, 0.407 - 0.050468);
+  assert.ok(a.cbsIbs.saldo != null);
+  perto(a.cbsIbs.saldo, a.cenario.cbs.saldo + a.cenario.ibs.saldo);
+  // Sem preço de um insumo: total parcial e a lista do que falta.
+  e.insumos.fermento.precos = [];
+  const p = C.comparacao(e, ATUAL, ctxC).analises[0];
+  assert.equal(p.mpA.completo, false); assert.deepEqual(p.mpA.semCusto, ['Fermento']);
+  perto(p.mpA.bruto, 2 + 0.399); perto(p.mpA.massa.total, 10.2); perto(p.mpA.massa.comCusto, 10);
 });

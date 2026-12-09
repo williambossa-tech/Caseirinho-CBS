@@ -20,6 +20,10 @@
   var TRIBUTOS = ['icms', 'ipi', 'pis', 'cofins', 'cbs', 'ibs'];
   C.NOMES = {icms: 'ICMS', ipi: 'IPI', pis: 'PIS', cofins: 'COFINS', cbs: 'CBS', ibs: 'IBS', st: 'ICMS-ST', outro: 'Outro'};
   C.CLASSES = {padrao: 'Padrão', red60: 'Redução de 60%', red30: 'Redução de 30%', zero: 'Alíquota zero', pendente: 'A classificar'};
+  /* PIS/COFINS na compra do insumo (regime não cumulativo). Só "tributado" gera crédito; os demais não geram
+     (Leis 10.637/2002 e 10.833/2003, art. 3º, § 2º, II). O crédito informado no documento sempre prevalece. */
+  C.PIS_COFINS = {pendente: 'A classificar', tributado: 'Tributado (gera crédito)', aliquota_zero: 'Alíquota zero',
+    isento: 'Isento', suspenso: 'Suspenso', sem_credito: 'Sem direito a crédito'};
   // Tributos que, numa nota de compra, costumam estar dentro do valor dos produtos (os demais são somados por fora).
   var INCLUIDO = {icms: true, pis: true, cofins: true, ipi: false, st: false, cbs: false, ibs: false};
   var AUTO = /^(rendimento-duplo|real-maior|sem-real|sem-pct|pct-negativo|sem-farinha|sem-corte|farinhas-100|conversao-pacote|peso-final|sem-itens)/;
@@ -180,6 +184,23 @@
     var cruzado = C.regimePisCofins(estado, C.competencia(p.vigencia)) && reforma;
     var considerado = valor, bruto, cbsIbs = 0;
     var pisR = regra(estado, 'pis', ctx, null), cofinsR = regra(estado, 'cofins', ctx, null);
+    /* Base do crédito de PIS/COFINS pela classificação: custo de aquisição sem o ICMS destacado
+       (Lei 14.592/2023). Premissa a validar com a contabilidade. */
+    var basePc = valor + parcelas + porFora - (incl('icms') ? tv('icms') : 0);
+    var tipoPc = insumo.pis_cofins || 'pendente';
+    out.pisCofins = {tipo: tipoPc, base: basePc / q, fonte: null};
+    function creditoPc(k, r) {
+      var c = num((t[k] || {}).credito);
+      if (c != null) { out.pisCofins.fonte = 'documento'; return c; }
+      out.pisCofins.fonte = 'classificacao';
+      if (tipoPc === 'tributado') return num(r.aliquota) == null ? 0 : basePc * r.aliquota / 100;
+      if (tipoPc === 'pendente') {
+        var aviso = insumo.nome + ': PIS/COFINS na compra a classificar (crédito considerado zero)';
+        if (out.provisorio.indexOf(aviso) < 0) out.provisorio.push(aviso);
+        return 0;
+      }
+      return 0;  // alíquota zero, isento, suspenso ou sem direito a crédito
+    }
     out.cred.icms = creditoDoc('icms');
     out.cred.ipi = creditoDoc('ipi');
     if (!cruzado) {
@@ -197,8 +218,8 @@
         }
         out.calc[k] = {base: out.doc[k].base, aliq: out.doc[k].aliq, valor: tv(k) / q};
       });
-      out.cred.pis = efetiva(pisR) && !opcoes.semCreditoAtual ? creditoDoc('pis') : 0;
-      out.cred.cofins = efetiva(cofinsR) && !opcoes.semCreditoAtual ? creditoDoc('cofins') : 0;
+      out.cred.pis = efetiva(pisR) && !opcoes.semCreditoAtual ? creditoPc('pis', pisR) : 0;
+      out.cred.cofins = efetiva(cofinsR) && !opcoes.semCreditoAtual ? creditoPc('cofins', cofinsR) : 0;
       bruto = valor + parcelas + porFora + cbsIbs;
     } else {
       // Preço de antes da reforma usado numa competência da reforma: hipótese explícita sobre o fornecedor.
@@ -229,6 +250,13 @@
         } else considerado = futuro;
       } else if (f.modo === 'ajustado') {
         var embutido = (incl('pis') ? tv('pis') : 0) + (incl('cofins') ? tv('cofins') : 0);
+        if (!embutido && tipoPc === 'tributado' && num(f.repasse)) {
+          // Documento sem PIS/COFINS destacado: estimado pelas alíquotas da época do preço sobre a base sem ICMS.
+          var ctxDoc = {competencia: C.competencia(p.vigencia), cenario: null};
+          var aPc = ['pis', 'cofins'].reduce(function (s, k) { var r = regra(estado, k, ctxDoc, null); return s + (r && num(r.aliquota) || 0); }, 0);
+          embutido = basePc * aPc / 100;
+          out.provisorio.push(insumo.nome + ': PIS/COFINS embutido no preço do fornecedor estimado pela classificação');
+        }
         considerado = valor - (num(f.repasse) || 0) / 100 * embutido;
       } else if (f.modo === 'total_mantido') {
         var f0 = novos(0).total, f1 = 1 + novos(1).total;
@@ -579,6 +607,67 @@
     return {analises: analises, atual: consolidar(analises, 'atual'), cenario: consolidar(analises, 'cenario'),
       hipoteses: C.hipoteses(estado, ctxC), rateioA: rA, rateioC: rC};
   };
+  // ---------- Comparação PIS/COFINS × CBS ----------
+  /* Estado com a alíquota de CBS escolhida para o cenário: regra própria do cenário, que vence as gerais e mantém
+     base, reduções por classe, crédito e exigibilidade da regra que valia. Sem cenário ou sem CBS vigente, nada muda. */
+  C.comAliquotaCbs = function (estado, ctx, aliquota) {
+    var base = ctx && ctx.cenario ? regra(estado, 'cbs', ctx, null) : null;
+    if (!base || base.desligada || !efetiva(base) || num(aliquota) == null) return {estado: estado, regra: base, aplicada: false};
+    var r = Object.assign({}, base, {id: 'cbs-comparacao', nome: 'CBS da comparação', aliquota: aliquota, modo: 'percentual',
+      cenario: ctx.cenario.id, inicio: ctx.competencia, fim: ctx.competencia, aplicacao: 'geral', produtos: [], status: 'simulacao',
+      fonte: 'Alíquota informada na aba Comparação PIS/COFINS × CBS (base: ' + (base.nome || base.id) + ').'});
+    return {estado: Object.assign({}, estado, {regras: (estado.regras || []).concat([r])}), regra: r, base: base, aplicada: true};
+  };
+  C.GRUPOS_PC = {tributado: 'Com crédito de PIS/COFINS', sem_credito: 'Sem crédito (isento, alíquota zero, suspenso)', pendente: 'A classificar'};
+  function grupoPc(insumo) {
+    var t = insumo.pis_cofins || 'pendente';
+    return t === 'tributado' ? 'tributado' : t === 'pendente' ? 'pendente' : 'sem_credito';
+  }
+  /* Matéria-prima por unidade comercial, separada pela classificação de PIS/COFINS dos insumos.
+     Soma só as linhas com custo; completo = todas as linhas têm custo (senão os totais são parciais). */
+  C.materiaPrima = function (custo) {
+    var f = custo.rend ? div(1, custo.rend.comercial) : null;
+    var g = {porUnidade: f, completo: true, semCusto: [], bruto: 0, liquido: 0, credPc: 0, credIcms: 0, credCbs: 0, credIbs: 0,
+      grupos: {tributado: 0, sem_credito: 0, pendente: 0}, massa: {total: 0, comCusto: 0}};
+    (custo.linhas || []).forEach(function (l) {
+      var q = num(l.qtdInsumo);
+      if (q != null && l.insumo && C.MASSA_UN.indexOf(l.insumo.un) >= 0) g.massa.total += C.converter(q, l.insumo.un, 'kg');
+      if (!l.insumo || q == null || !l.custo || l.custo.liquido == null || l.custo.bruto == null) {
+        g.completo = false; g.semCusto.push(l.insumo ? l.insumo.nome : (l.item && l.item.nome) || 'Item'); return;
+      }
+      if (C.MASSA_UN.indexOf(l.insumo.un) >= 0) g.massa.comCusto += C.converter(q, l.insumo.un, 'kg');
+      var c = l.custo;
+      g.bruto += q * c.bruto; g.liquido += q * c.liquido;
+      g.credPc += q * ((c.cred.pis || 0) + (c.cred.cofins || 0)); g.credIcms += q * (c.cred.icms || 0);
+      g.credCbs += q * (c.cred.cbs || 0); g.credIbs += q * (c.cred.ibs || 0);
+      g.grupos[grupoPc(l.insumo)] += q * c.bruto;
+    });
+    if (f == null) return Object.assign(g, {bruto: null, liquido: null, credPc: null, credIcms: null, credCbs: null, credIbs: null,
+      grupos: {tributado: null, sem_credito: null, pendente: null}});
+    ['bruto', 'liquido', 'credPc', 'credIcms', 'credCbs', 'credIbs'].forEach(function (k) { g[k] *= f; });
+    Object.keys(g.grupos).forEach(function (k) { g.grupos[k] *= f; });
+    g.semCusto = unico(g.semCusto);
+    return g;
+  };
+  C.MASSA_UN = ['kg', 'g'];
+  /* Carteira da comparação: matéria-prima nos dois regimes e a carga federal por unidade (PIS/COFINS hoje,
+     CBS e IBS no cenário), com débito, crédito e saldo. Débitos dependem do preço de venda. */
+  C.comparacao = function (estado, ctxA, ctxC) {
+    var cart = C.carteira(estado, ctxA, ctxC);
+    cart.analises.forEach(function (a) {
+      a.mpA = C.materiaPrima(a.custoA);
+      a.mpC = C.materiaPrima(a.custoC);
+      var deb = a.atual.tributos.filter(function (t) { return (t.tributo === 'pis' || t.tributo === 'cofins') && t.efeito === 'dentro'; })
+        .reduce(function (s, t) { return soma(s, t.valor); }, 0);
+      var u = a.custoA.unidade;
+      var cred = u ? u.cred.pis + u.cred.cofins : null;
+      a.pc = {debito: a.atual.B == null ? null : deb, credito: cred, saldo: a.atual.B == null || deb == null || cred == null ? null : deb - cred};
+      a.cbsIbs = {debito: soma(a.cenario.cbs.debito, a.cenario.ibs.debito), credito: soma(a.cenario.cbs.credito, a.cenario.ibs.credito),
+        saldo: soma(a.cenario.cbs.saldo, a.cenario.ibs.saldo)};
+    });
+    return cart;
+  };
+
   var CAMPOS = ['B', 'D', 'Bl', 'T', 'dentro', 'fora', 'RL', 'insumos', 'embalagens', 'producaoVar', 'producaoFixa', 'fixosNoCpv',
     'cpv', 'lb', 'despesasVar', 'despesasFixas', 'mc', 'resultado', 'margemInsumos'];
   function consolidar(analises, lado) {
