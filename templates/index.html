@@ -17,6 +17,16 @@
 <div class="notice" data-aba="sim prod ins par"><b>Valores de exemplo fictícios.</b> Substitua pelos seus dados. Ferramenta de uso interno: preços e margens calculados aqui não devem ser compartilhados com concorrentes.</div>
 <div id="view"></div>
 
+<section class="card" id="importar-receitas" data-aba="prod" hidden>
+<h2 class="sec">Importar receitas de produção</h2>
+<p class="sub">Planilha Receitas e Pesagem (.xlsx). Só as abas REC são importadas; LAB e PAD são pesagens derivadas e os modelos são ignorados. Você confere produtos, ingredientes e pendências antes de gravar; reimportar o mesmo arquivo não duplica nada.</p>
+<form class="upl" method="post" action="/receitas/importar" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="f">Planilha de receitas (.xlsx)<input type="file" name="arquivo" accept=".xlsx" required></label>
+<button class="btn pri">Conferir receitas</button>
+</form>
+</section>
+
 <section class="card" id="envio" data-aba="sim" hidden>
 <h2 class="sec">Documentos fiscais para a apuração mensal</h2>
 <p class="sub">Envie os documentos que completam ou complementam a apuração da CBS. Você confere cada item antes de registrar, e o resultado aparece na aba Apuração mensal.</p>
