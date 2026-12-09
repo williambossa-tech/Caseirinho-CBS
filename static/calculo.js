@@ -576,7 +576,7 @@
       return a;
     });
     return {analises: analises, atual: consolidar(analises, 'atual'), cenario: consolidar(analises, 'cenario'),
-      hipoteses: C.hipoteses(estado, ctxC)};
+      hipoteses: C.hipoteses(estado, ctxC), rateioA: rA, rateioC: rC};
   };
   var CAMPOS = ['B', 'D', 'Bl', 'T', 'dentro', 'fora', 'RL', 'insumos', 'embalagens', 'producaoVar', 'producaoFixa', 'fixosNoCpv',
     'cpv', 'lb', 'despesasVar', 'despesasFixas', 'mc', 'resultado', 'margemInsumos'];

@@ -3,18 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulador de Transição Tributária: PIS/COFINS × CBS</title>
+<title>Simulador de Transição Tributária</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='simulador.css') }}">
 </head>
 <body>
 <header class="top"><div class="wrap">
 <div class="kick">Reforma tributária do consumo · Caseirinho</div>
 <h1>Simulador de Transição Tributária</h1>
-<p>PIS/COFINS hoje × CBS em 2027 para pão de forma e pães de lanche. Cadastre insumos e produtos, marque os créditos e veja o preço recalculado. Envie os documentos fiscais na aba Simulação para a apuração mensal.</p><div id="cloud" class="cloudst" role="status">Verificando o armazenamento…</div>
+<p>Custo de cada produto pela receita real, tributos por competência (regime atual, período de teste de 2026 e cenários da reforma) e margens. Os documentos fiscais enviados na aba Simulação alimentam a Apuração mensal; simular não cria crédito na apuração.</p><div id="cloud" class="cloudst" role="status">Carregando cadastros…</div>
 <nav class="tabs" role="tablist" id="tabs"></nav>
 </div></header>
 <main><div class="wrap">
-<div class="notice" data-aba="sim prod ins par"><b>Valores de exemplo fictícios.</b> Substitua pelos seus dados. Ferramenta de uso interno: preços e margens calculados aqui não devem ser compartilhados com concorrentes.</div>
 <div id="view"></div>
 
 <section class="card" id="importar-receitas" data-aba="prod" hidden>
@@ -61,6 +60,7 @@
 <details class="prem"><summary>Premissas e memória do cálculo</summary><p>As planilhas adotam 11,34% menos 0,10 ponto percentual. O crédito de cada nota simulada é sua base provisória (valor da nota menos ICMS informado) × 11,24% × (1 − redutor), arredondado ao centavo. Canceladas e operações fora das aquisições têm crédito zero. Pendências aguardam classificação.</p><p>Produtos adquiridos e serviços tomados confirmados na tela de documentos geram crédito simulado. Documentos de vendas e serviços prestados geram débito arredondado por item. O débito inclui ainda as bases adicionais de vendas multiplicadas pela alíquota de cada grupo, com arredondamento por grupo. O saldo inicial da primeira competência é zero. Débito menos crédito parcial menos saldo anterior gera valor a recolher quando positivo e crédito a transportar quando negativo. A simulação considera apenas CBS e presume aproveitamento dos créditos classificados.</p></details>
 </div>
 </div></main>
+<script src="{{ url_for('static', filename='calculo.js') }}"></script>
 <script src="{{ url_for('static', filename='simulador.js') }}"></script>
 <script>
 const form=document.querySelector('#fechamento');

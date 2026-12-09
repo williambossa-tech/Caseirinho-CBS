@@ -523,7 +523,7 @@ def planejar(conn, plano):
                 unidade=(r["conversao"] or {}).get("unidade") or "un",  # conversão a confirmar (pendência)
                 un_por_embalagem=(r["conversao"] or {}).get("un_por_embalagem"),
                 peso_comercial_g=None, volume=None, uso=r["uso"], uso_confirmado=False, receita=rid,
-                preco=dict(modo="manual", valor=None, markup=None, base_custo="atual"),
+                preco=dict(modo="manual", valor=None, markup=None, base_custo="insumos"),
                 preco_cenario=dict(modo="mesmo_total", valor=None, markup=None),
                 icms=None, desconto=0, origem=dict(origem, nome_planilha=r["nome"]), demo=False)))
     for novo in novos_insumos.values():
