@@ -41,7 +41,17 @@ A aba Produtos e receitas recebe a planilha Receitas e Pesagem (.xlsx) em três 
 - Cada produto, receita e insumo guarda a origem (arquivo, aba e linha). Os identificadores vêm do nome da aba, e cada receita guarda um hash do conteúdo importado: reimportar o mesmo arquivo não grava nada, e uma planilha alterada grava nova versão da receita, preservando as decisões tomadas na tela (rendimento escolhido, insumo vinculado, conversões confirmadas).
 - Ingredientes sem insumo correspondente (pelo nome ou apelido, sem acento e sem diferença de maiúsculas) são cadastrados sem preço; o custo dos produtos que os usam fica pendente até o preço ser informado. Insumos de exemplo nunca são usados por receitas importadas.
 
-### Motor de cálculo
+### Preços de insumos por documento
+
+Na aba Insumos, além do lançamento manual, um preço pode vir de documento (`precos.py`): enviar, revisar e gravar.
+
+- XML de NF-e: quantidade, unidade, valor dos produtos, desconto, frete, seguro, outras despesas e os tributos destacados (ICMS, ICMS-ST, IPI, PIS, COFINS e, quando houver, CBS e IBS do grupo IBSCBS). Frete e despesas informados só no total da nota são rateados pelo valor dos produtos, e o critério fica gravado no preço.
+- PDF de nota, orçamento ou tabela: só o texto. Linhas no formato "descrição quantidade unidade valor-unitário valor-total" viram itens marcados para conferir; o que não for reconhecido é digitado nas linhas em branco. Tributos não são lidos do PDF e o custo fica provisório até serem informados. PDF digitalizado (sem texto) não é lido: o servidor não tem OCR.
+- Você escolhe o insumo (sugerido pelo nome ou pelo código do fornecedor já vinculado), confirma o conteúdo de cada unidade comprada (litro e quilo só convertem com densidade) e indica o crédito apropriável de cada tributo: não informado (padrão), igual ao destacado, sem crédito ou outro valor. O imposto destacado nunca vira crédito sozinho.
+- A vigência começa na emissão. Um preço com vigência anterior ao vigente entra no histórico sem substituí-lo. Reenviar o mesmo documento não duplica.
+- Nada é gravado na Apuração mensal. Se a nota já estiver lá (planilha Fiscal-io ou lançamento na tela), o preço guarda o vínculo; se não estiver, a tela avisa que gravar o preço não registra a compra nem crédito.
+
+## Motor de cálculo
 
 `static/calculo.js` é o único motor de custos, tributos e margens; as abas Simulação, Produtos e receitas e Custos, tributos e margens usam o mesmo resultado (`Calculo.carteira`). Convenções:
 

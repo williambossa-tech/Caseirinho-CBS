@@ -683,7 +683,7 @@
         return C.NOMES[k] + ' ' + F.n(t[k].valor, 2) + (t[k].incluido === false ? ' (fora)' : '') + ' / créd. ' + (t[k].credito == null ? '?' : F.n(t[k].credito, 2));
       }).join('; ');
       return '<tr' + (vig && vig.id === p.id ? ' class="vig"' : '') + '><td>' + dataBr(p.vigencia) + (vig && vig.id === p.id ? ' <span class="chip ok">vigente</span>' : '') + '</td><td>' + esc(fonte(p.fonte)) +
-        '</td><td>' + esc((p.documento && (p.documento.numero || p.documento.chave)) || '') + (p.documento && p.documento.na_apuracao ? ' <span class="chip">na apuração</span>' : '') + '</td><td class="n">' + F.n(p.quantidade, 3) + ' × ' + F.n(p.conteudo, 3) + ' ' + esc(p.un_conteudo || '') + '</td>' +
+        '</td><td>' + esc((p.documento && (p.documento.numero || p.documento.chave)) || '') + (p.documento && p.documento.na_apuracao ? ' <span class="chip">na apuração</span>' : '') + (p.tributos_pendentes ? ' <span class="chip aviso">tributos a informar</span>' : '') + '</td><td class="n">' + F.n(p.quantidade, 3) + ' × ' + F.n(p.conteudo, 3) + ' ' + esc(p.un_conteudo || '') + '</td>' +
         td(p.valor) + td(p.desconto) + td((p.frete || 0) + (p.seguro || 0) + (p.outras || 0)) + '<td class="hint">' + esc(tr) + '</td>' + td(c.bruto, 4) + td(c.creditos, 4) + td(c.liquido, 4) +
         td(p.preco_futuro && p.preco_futuro.valor) + '<td class="acoes">' + btn('editar-preco', 'Editar', {id: i.id, i: p.id}) + btn('remover-preco', '×', {id: i.id, i: p.id, cls: 'del', titulo: 'Remover do cadastro (fica no histórico de versões)'}) + '</td></tr>';
     }).join('');
@@ -1035,6 +1035,7 @@
       if (C.converter(1, r.un_conteudo, i.un, i.densidade) == null) erros.push('conversão de ' + r.un_conteudo + ' para ' + i.un + ' (informe a densidade do insumo)');
       if (erros.length) { alert('Confira: ' + erros.join(', ') + '.'); return; }
       r.registrado_em = new Date().toISOString();
+      delete r.tributos_pendentes;  // revisado na tela
       i.precos = (i.precos || []).filter(function (p) { return p.id !== r.id; }).concat([r]);
       delete UI.rascunho[b.dataset.id]; marcar('insumo', b.dataset.id); redesenhar();
     },
