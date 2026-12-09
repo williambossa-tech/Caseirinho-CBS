@@ -1,0 +1,13 @@
+*.xlsx
+*.sqlite*
+.env*
+__pycache__/
+.venv/
+.vscode/
+.DS_Store
+Simulador de Trans*
+.pgdata/
+supabase/.temp/
+*.pdf
+*.xls
+*.xml

@@ -1,0 +1,26 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caseirinho · Apuração mensal da CBS</title>
+{% include 'style.html' %}<header>Caseirinho</header><main><h1>Apuração mensal da CBS</h1>
+<p>Simulação de 2027–2028 sobre o movimento das competências importadas. Valores em reais.</p>
+<p><a href="/entrada">Importar ou lançar vendas e serviços</a></p><section><h2>Resultado por competência</h2><div class="scroll"><table><thead><tr>
+{% for h in ['Competência','Documentos','Pendentes','Crédito parcial','Débito dos documentos','Débito total','Saldo anterior','A recolher¹','Crédito a transportar¹'] %}<th>{{h}}</th>{% endfor %}
+</tr></thead><tbody>{% for r in rows %}<tr><td>{{r.mes.strftime('%m/%Y')}}</td><td>{{r.total or 0}}</td><td>{{r.pendentes if r.total else '—'}}</td>{% for k in ['credito','deb_documentos','debito','anterior','recolher','saldo'] %}<td>{{r[k]|brl}}</td>{% endfor %}</tr>{% else %}<tr><td colspan="9">Aguardando a importação das planilhas Fiscal-io.</td></tr>{% endfor %}</tbody></table></div>
+<p>¹ Resultado parcial com os créditos classificados. O traço indica informação pendente. Vendas ausentes em uma competência deixam em aberto o saldo transportado aos meses seguintes.</p></section>
+{% if rows %}<section><h2>Fechamento das vendas e serviços prestados</h2><p>Confirme as bases adicionais de vendas e serviços prestados que ainda não foram lançados por documento. Se todos já foram lançados, confirme zero nos três campos. Isso libera a simulação do mês.</p>
+<form action="/vendas" method="post"><label>Competência<select name="mes">{% for r in rows if r.total %}<option value="{{r.mes}}" data-padrao="{{r.padrao if r.padrao is not none else ''}}" data-reduzida="{{r.reduzida if r.reduzida is not none else ''}}" data-zero="{{r.zero if r.zero is not none else ''}}">{{r.mes.strftime('%m/%Y')}}</option>{% endfor %}</select></label>
+{% for k,title in [('padrao','Padrão · 11,24%'),('reduzida','Redução de 60% · 4,496%'),('zero','Alíquota zero')] %}<label>{{title}}<input type="number" min="0" step="0.01" required name="{{k}}"></label>{% endfor %}<button>Confirmar competência</button></form><p role="status" id="message"></p></section>{% endif %}
+<details><summary>Premissas e memória do cálculo</summary><p>As planilhas adotam 11,34% menos 0,10 ponto percentual. O crédito de cada nota simulada é sua base provisória (valor da nota menos ICMS informado) × 11,24% × (1 − redutor), arredondado ao centavo. Canceladas e operações fora das aquisições têm crédito zero. Pendências aguardam classificação.</p><p>Serviços tomados confirmados geram crédito simulado. Documentos de vendas e serviços prestados geram débito arredondado por item. O débito inclui ainda as bases adicionais de vendas multiplicadas pela alíquota de cada grupo, com arredondamento por grupo. O saldo inicial da primeira competência é zero. Débito menos crédito parcial menos saldo anterior gera valor a recolher quando positivo e crédito a transportar quando negativo. A simulação considera apenas CBS e presume aproveitamento dos créditos classificados.</p></details></main>
+<script>
+const form=document.querySelector('form');
+if(form){
+ const select=form.elements.mes;
+ function load(){for(const key of ['padrao','reduzida','zero']) form.elements[key].value=select.selectedOptions[0].dataset[key];}
+ select.addEventListener('change',load);load();
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();const button=form.querySelector('button');button.disabled=true;
+  try{const response=await fetch(form.action,{method:'POST',headers:{'X-CBS-Form':'1'},body:new FormData(form)});
+  if(!response.ok)throw Error();location.reload();}
+  catch{document.querySelector('#message').textContent='Não foi possível salvar. Confira os valores e tente novamente.';button.disabled=false;}
+ });
+}
+</script></html>
