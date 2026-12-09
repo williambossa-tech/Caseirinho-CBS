@@ -14,8 +14,8 @@ from psycopg.types.json import Jsonb
 
 from db import connect
 
-TIPOS = ("insumo", "produto", "receita", "regra", "modulo", "cenario", "simulacao", "parametros")
-IMUTAVEIS = ("simulacao",)  # resultados salvos de simulação não mudam depois de gravados
+TIPOS = ("insumo", "produto", "receita", "regra", "modulo", "cenario", "simulacao", "parametros", "importacao")
+IMUTAVEIS = ("simulacao", "importacao")  # simulações salvas e registros de importação não mudam
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,79}")
 LIMITE_ENTIDADE = 512 * 1024
 LIMITE_LOTE = 1000

@@ -1,0 +1,43 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conferir receitas · Caseirinho</title>{% include 'style.html' %}
+<style>
+.grade{border-collapse:collapse;font-size:13px}.grade th,.grade td{border:1px solid #dee3e6;padding:5px 7px;vertical-align:top}.grade th{background:#f5f7f8;text-align:left}
+.grade td.n,.grade th.n{text-align:right}.grade td{text-align:left;white-space:normal}.tag{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;font-weight:600}
+.tag.bloqueia{background:#fde7e4;color:#9a2a1c}.tag.aviso{background:#fbecd9;color:#7a4a12}.tag.info{background:#eef2f4;color:#445d52}.tag.ok{background:#dff3ee;color:#0b5c4f}
+details.r{border-top:1px solid #dee3e6;padding:6px 0}details.r summary{font-weight:600}ul.p{margin:6px 0 0;padding-left:18px;font-size:13px}ul.p li{margin:2px 0}
+main section{padding:18px;margin:16px 0}
+</style>
+<header>Caseirinho</header><main><a href="/#prod">Voltar a Produtos e receitas</a><h1>Receitas de produção</h1>
+{% if erro %}<section><p role="alert">{{ erro }}</p></section>{% endif %}
+{% if mensagem %}<section><p role="status">{{ mensagem }}</p></section>{% endif %}
+{% if previa %}
+{% set novos = previa.linhas|selectattr('produto','equalto','novo')|list %}
+{% set mudam = previa.linhas|rejectattr('receita','equalto','sem mudança')|list %}
+<p>{{ plano.arquivo }}: {{ previa.linhas|length }} receitas (abas REC). {{ novos|length }} produtos novos, {{ previa.linhas|length - novos|length }} já cadastrados; {{ mudam|length }} receitas novas ou alteradas e {{ previa.linhas|length - mudam|length }} sem mudança. Nada é gravado antes da confirmação.</p>
+<p>Os percentuais são sobre o total de farinha (a soma passa de 100%; só as farinhas somam 100%). Pesos, massa e rendimento teórico foram recalculados e comparados com a planilha. Campo vazio ou erro de fórmula não vira zero: vira pendência.</p>
+<section><h2>Receitas</h2><div class="scroll"><table class="grade"><thead><tr>
+<th>Aba</th><th>Produto</th><th>Cadastro</th><th>Receita</th><th class="n">Itens</th><th class="n">Rend. teórico (un)</th><th>Rendimento real</th><th>Uso</th><th>Pendências</th><th>Faltam</th></tr></thead><tbody>
+{% for l in previa.linhas %}<tr><td>{{ l.aba }}</td><td>{{ l.nome }}</td><td>{{ l.produto }}</td><td>{{ l.receita }}{% if l.mudancas %}<br><small>{{ l.mudancas[:4]|join('; ') }}{% if l.mudancas|length > 4 %}…{% endif %}</small>{% endif %}</td>
+<td class="n">{{ l.itens }}{% if l.sem_correspondencia %}<br><small>{{ l.sem_correspondencia|length }} sem cadastro</small>{% endif %}</td>
+<td class="n">{{ '%.2f'|format(l.teorico)|replace('.', ',') if l.teorico is not none else '—' }}</td>
+<td>{% if l.reais|length > 1 %}<span class="tag bloqueia">{{ l.reais|join(' e ') }}: escolher</span>{% elif l.reais %}{{ l.reais[0] }}{% if l.usar is none %} <span class="tag bloqueia">conferir</span>{% endif %}{% else %}<span class="tag aviso">teórico (provisório)</span>{% endif %}</td>
+<td>{% if l.uso == 'teste' %}<span class="tag aviso">teste: confirmar</span>{% elif l.uso == 'antiga' %}<span class="tag aviso">versão antiga: confirmar</span>{% else %}em uso{% endif %}</td>
+<td>{% if l.bloqueios %}<span class="tag bloqueia">{{ l.bloqueios }} bloqueia</span> {% endif %}{% if l.avisos %}<span class="tag aviso">{{ l.avisos }} aviso/info</span>{% endif %}</td>
+<td><small>{{ l.ausentes|join(', ') }}</small></td></tr>{% endfor %}
+</tbody></table></div></section>
+<section><h2>Pendências por receita</h2>
+{% for l in previa.linhas %}<details class="r"{% if l.bloqueios %} open{% endif %}><summary>{{ l.nome }} <small>({{ l.aba }}{% if l.derivadas %}; pesagens {{ l.derivadas|join(', ') }} não importadas{% endif %})</small></summary>
+<ul class="p">{% for p in l.pendencias %}<li><span class="tag {{ p.gravidade }}">{{ p.gravidade }}</span> {{ p.texto }} <small>· {{ p.fonte }}</small></li>{% else %}<li>Sem pendências.</li>{% endfor %}</ul></details>{% endfor %}
+</section>
+<section><h2>Ingredientes sem correspondência no cadastro de insumos</h2>
+{% if previa.novos_insumos %}<p>Serão cadastrados como insumos novos, <b>sem preço</b>: o custo dos produtos que os usam fica pendente até o preço ser informado na aba Insumos.</p>
+<div class="scroll"><table class="grade"><thead><tr><th>Insumo</th><th>Nomes na planilha</th><th>Receitas</th></tr></thead><tbody>
+{% for i in previa.novos_insumos %}<tr><td>{{ i.nome }}</td><td><small>{{ i.apelidos|join(', ') }}</small></td><td><small>{{ i.receitas|join(', ') }}</small></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Todos os ingredientes já têm cadastro.</p>{% endif %}</section>
+{% if plano.conferencia_geral %}<section><h2>Conferência sem vínculo a uma receita</h2><ul class="p">
+{% for c in plano.conferencia_geral %}<li><b>{{ c.produto }}</b> (linha {{ c.linha }}): {{ c.item }}. {{ c.encontrado }} {% if c.acao and c.acao != '—' %}Ação: {{ c.acao }}{% endif %} <small>Sem vínculo: {{ c.sem_vinculo|join(', ') }}</small></li>{% endfor %}</ul></section>{% endif %}
+<section><h2>Abas não importadas</h2><p>{{ plano.ignoradas|selectattr('motivo','equalto','modelo')|map(attribute='aba')|join(', ') }} (modelos). {{ plano.ignoradas|selectattr('motivo','ne','modelo')|list|length }} abas LAB e PAD: pesagens calculadas da receita, não somadas de novo.{% if plano.derivadas_sem_receita %} Sem receita correspondente: {{ plano.derivadas_sem_receita|join(', ') }}.{% endif %}</p></section>
+{% if previa.alteracoes %}<form method="post" action="/receitas/confirmar"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ token }}"><button>Confirmar importação</button></form>
+<p>A confirmação grava produtos e insumos novos e uma nova versão das receitas novas ou alteradas, sem apagar versões anteriores. O envio fica disponível por até 2 horas.</p>
+{% else %}<p role="status">Nenhuma alteração: as receitas desta planilha já estão iguais nos cadastros.</p>{% endif %}
+{% endif %}
+</main></html>

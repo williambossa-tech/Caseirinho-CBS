@@ -29,6 +29,18 @@ Insumos, produtos, receitas, regras tributárias, módulos de custo e cenários 
 
 Sem a migração, a API responde 503 e não grava nada.
 
+### Receitas de produção
+
+A aba Produtos e receitas recebe a planilha Receitas e Pesagem (.xlsx) em três passos: enviar, conferir a prévia e confirmar (`receitas.py`).
+
+- Só as abas `REC ...` são receitas. As abas `LAB ...` e `PAD ...` são pesagens calculadas da receita e não são importadas nem somadas de novo; `REC/LAB/PAD MODELO` são ignoradas. O Sumário liga cada receita às suas pesagens, e a aba Conferência vira pendência da receita correspondente (pelo nome do produto). Linhas que citam vários produtos ou um nome ambíguo ficam como conferência geral.
+- As células são achadas pelos rótulos (Total de farinha do lote, Peso de corte, Ingrediente, Observações da receita). Os percentuais são sobre o total de farinha: só as farinhas devem somar 100%. Peso de cada ingrediente = % × farinha do lote; massa = soma dos pesos; rendimento teórico = massa ÷ peso de corte. Esses valores são recalculados e comparados com os gravados na planilha.
+- Campo vazio ou erro de fórmula não vira zero. Erro em célula de cálculo bloqueia o custo; erro só em rótulo (como `#REF!` no título da seção de parâmetros) gera aviso.
+- Rendimento: com um rendimento real, ele é usado; com mais de um (ou real maior que o teórico), nada é escolhido e a receita fica pendente; sem rendimento real, o custo usa o teórico e fica provisório. Rendimentos "informados" sem unidade, conversões em pacotes (unidades ÷ 12), peso final em texto, sobras e coberturas ficam registrados como pendências a confirmar, sem entrar no custo automaticamente.
+- Receitas com "Teste" no nome e versões antigas apontadas na Conferência ficam com uso a confirmar.
+- Cada produto, receita e insumo guarda a origem (arquivo, aba e linha). Os identificadores vêm do nome da aba, e cada receita guarda um hash do conteúdo importado: reimportar o mesmo arquivo não grava nada, e uma planilha alterada grava nova versão da receita, preservando as decisões tomadas na tela (rendimento escolhido, insumo vinculado, conversões confirmadas).
+- Ingredientes sem insumo correspondente (pelo nome ou apelido, sem acento e sem diferença de maiúsculas) são cadastrados sem preço; o custo dos produtos que os usam fica pendente até o preço ser informado. Insumos de exemplo nunca são usados por receitas importadas.
+
 ## Testes
 
 Execute `python -m unittest discover -s tests -v`. Os testes com banco só rodam com `TEST_DATABASE_URL` apontando para um PostgreSQL local e descartável, porque apagam as tabelas do esquema `caseirinho_cbs`; endereços do Supabase ou do Railway são recusados. Sem essa variável, eles são pulados.
