@@ -73,7 +73,7 @@ def vendas():
         conn.execute("""INSERT INTO caseirinho_cbs.vendas (mes,padrao,reduzida,zero)
             VALUES (%s,%s,%s,%s) ON CONFLICT (mes) DO UPDATE SET
             padrao=excluded.padrao,reduzida=excluded.reduzida,zero=excluded.zero""", (month, *values))
-    return redirect("/", 303)
+    return redirect("/#apuracao", 303)
 
 
 def csrf_token():
@@ -137,4 +137,4 @@ def registrar():
                 ON CONFLICT DO NOTHING RETURNING documento""", record).fetchone()
             if not inserted:
                 abort(409, "Documento e item já cadastrados. Nenhum item deste lote foi gravado.")
-    return redirect("/", 303)
+    return redirect("/#apuracao", 303)
