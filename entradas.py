@@ -10,7 +10,9 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 import xlrd
 
-TIPOS = {"venda": "Venda de mercadoria", "prestado": "Serviço prestado", "tomado": "Serviço tomado"}
+TIPOS = {"venda": "Venda de mercadoria", "prestado": "Serviço prestado",
+         "adquirido": "Produto adquirido", "tomado": "Serviço tomado"}
+MERCADORIA = ("venda", "adquirido")  # tipos que aceitam NF-e; os de serviço aceitam NFS-e
 REDUTORES = {"0": "Padrão", "60": "Redução de 60%", "30": "Redução de 30%", "100": "Alíquota zero"}
 
 
@@ -51,7 +53,12 @@ def xml_rows(data, kind):
         raise ValueError("Evento fiscal exige ajuste da operação original.")
     nfe = next(root.iter("infNFe"), None)
     if nfe is not None:
-        if kind != "venda" or field(nfe, "ide/tpNF") != "1" or field(nfe, "ide/finNFe") not in {"1","2"}:
+        if kind not in MERCADORIA:
+            raise ValueError("NF-e é de mercadoria: selecione Venda de mercadoria ou Produto adquirido.")
+        if field(nfe, "ide/finNFe") not in {"1", "2"}:
+            raise ValueError("Envie uma NF-e normal ou complementar. Devoluções exigem ajuste da operação original.")
+        # Venda: NF-e de saída emitida pela empresa. Compra: NF-e do fornecedor (saída dele) ou nota de entrada própria.
+        if kind == "venda" and field(nfe, "ide/tpNF") != "1":
             raise ValueError("Selecione uma NF-e de saída normal ou complementar para vendas.")
         key = nfe.get("Id", "").removeprefix("NFe")
         month = competence(field(nfe, "ide/dhEmi", "ide/dEmi"))
@@ -60,7 +67,7 @@ def xml_rows(data, kind):
                        descricao=field(det, "prod/xProd") + " · NCM " + field(det, "prod/NCM"),
                        base=field(det, "imposto/IBSCBS/gIBSCBS/vBC"), redutor="")
         return
-    if kind == "venda":
+    if kind in MERCADORIA:
         raise ValueError("Para NFS-e selecione serviço prestado ou tomado.")
     notes = [n for n in root.iter() if n.tag in {"InfNfse", "infNFSe"}]
     if not notes:

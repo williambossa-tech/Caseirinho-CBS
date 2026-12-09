@@ -22,8 +22,11 @@ os.environ["DATABASE_URL"] = TEST_DB or "postgresql://nao-usar.invalid/sem-banco
 os.environ["APP_PASSWORD"] = "senha-de-teste"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from decimal import Decimal  # noqa: E402
+
 from app import app, csrf_token  # noqa: E402
-from db import connect, migrate  # noqa: E402
+from db import connect, migrate, report  # noqa: E402
+from entradas import xml_rows  # noqa: E402
 
 AUTH = {"Authorization": "Basic " + base64.b64encode(b"caseirinho:senha-de-teste").decode()}
 
@@ -238,7 +241,7 @@ class FiscalIoPelaTela(unittest.TestCase):
                 (%s,'1','venda','2026-09-01','Venda fictícia','Manual',100,0,11.24)""", (SIMULADA[0],))
         response = self.enviar((planilha_fiscal([SIMULADA]), "x.xlsx"))
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Há chaves já lançadas como vendas ou serviços", response.get_data(as_text=True))
+        self.assertIn("Há chaves já lançadas na tela de documentos", response.get_data(as_text=True))
 
     def test_permissao_do_servico_migracao_e_reversao(self):
         """Usuário restrito como no README: sem permissão, nada é gravado; a migração libera; a reversão volta a bloquear."""
@@ -275,6 +278,111 @@ class FiscalIoPelaTela(unittest.TestCase):
         page = self.enviar((planilha_fiscal([PENDENTE]), "y.xlsx")).get_data(as_text=True)
         self.assertEqual(self.confirmar(page).status_code, 503)
         self.assertEqual(len(self.documentos()), 1)
+
+
+CHAVE_COMPRA = "6" * 44
+
+
+def nfe(tp_nf="1", fin_nfe="1", itens=((1000, "Farinha de trigo fictícia", "11010010"), (200, "Embalagem fictícia", "39232190"))):
+    """NF-e fictícia com IBS/CBS por item (vBC), no layout com namespace do portal fiscal."""
+    dets = "".join(
+        f'<det nItem="{i}"><prod><xProd>{descr}</xProd><NCM>{ncm}</NCM></prod>'
+        f'<imposto><IBSCBS><gIBSCBS><vBC>{base:.2f}</vBC></gIBSCBS></IBSCBS></imposto></det>'
+        for i, (base, descr, ncm) in enumerate(itens, 1))
+    return (f'<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe{CHAVE_COMPRA}" versao="4.00">'
+            f'<ide><tpNF>{tp_nf}</tpNF><finNFe>{fin_nfe}</finNFe><dhEmi>2026-09-15T10:00:00-03:00</dhEmi></ide>'
+            f'{dets}</infNFe></NFe></nfeProc>').encode()
+
+
+class ProdutosAdquiridosSemBanco(unittest.TestCase):
+    def setUp(self):
+        self.client = app.test_client()
+
+    def test_nfe_do_fornecedor_vira_itens_de_produto_adquirido(self):
+        rows = list(xml_rows(nfe(), "adquirido"))
+        self.assertEqual([(r["tipo"], r["documento"], r["mes"], r["item"], r["base"]) for r in rows],
+                         [("adquirido", CHAVE_COMPRA, "2026-09", "1", "1000.00"),
+                          ("adquirido", CHAVE_COMPRA, "2026-09", "2", "200.00")])
+        self.assertEqual(rows[0]["descricao"], "Farinha de trigo fictícia · NCM 11010010")
+
+    def test_nota_de_entrada_propria_vale_para_compra_mas_nao_para_venda(self):
+        self.assertEqual(len(list(xml_rows(nfe(tp_nf="0"), "adquirido"))), 2)
+        with self.assertRaisesRegex(ValueError, "NF-e de saída"):
+            list(xml_rows(nfe(tp_nf="0"), "venda"))
+
+    def test_regras_de_tipo_e_finalidade(self):
+        casos = [(nfe(fin_nfe="4"), "adquirido", "Devoluções exigem ajuste"),
+                 (nfe(), "tomado", "selecione Venda de mercadoria ou Produto adquirido"),
+                 (nfe(), "prestado", "selecione Venda de mercadoria ou Produto adquirido"),
+                 (b'<CompNfse><Nfse><InfNfse Id="1"><Numero>1</Numero></InfNfse></Nfse></CompNfse>', "adquirido",
+                  "Para NFS-e selecione serviço prestado ou tomado")]
+        for xml, kind, mensagem in casos:
+            with self.subTest(kind=kind, mensagem=mensagem), self.assertRaisesRegex(ValueError, mensagem):
+                list(xml_rows(xml, kind))
+
+    def test_vendas_continuam_aceitando_nfe_de_saida(self):
+        self.assertEqual({r["tipo"] for r in xml_rows(nfe(), "venda")}, {"venda"})
+
+    def test_envio_de_nfe_de_compra_abre_conferencia(self):
+        data = {"tipo": "adquirido", "csrf": csrf_token(), "arquivo": (BytesIO(nfe()), "compra.xml")}
+        response = self.client.post("/entrada", data=data, headers=AUTH, content_type="multipart/form-data")
+        page = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("compra.xml · Produto adquirido", page)
+        self.assertEqual(page.count('name="tipo" value="adquirido"'), 2)
+        self.assertIn('value="1000.00"', page)
+
+
+@unittest.skipUnless(TEST_DB, "defina TEST_DATABASE_URL com um banco local descartável")
+class ProdutosAdquiridosComBanco(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        migrate()
+
+    def setUp(self):
+        os.environ["DATABASE_URL"] = TEST_DB
+        with connect() as conn:
+            conn.execute("TRUNCATE caseirinho_cbs.documentos, caseirinho_cbs.itens, caseirinho_cbs.vendas")
+            conn.execute("""INSERT INTO caseirinho_cbs.documentos (chave,mes,arquivo,linha,situacao,credito,origem)
+                VALUES (%s,'2026-09-01','Fiscal-io-teste.xlsx',2,'Simulado',100.00,'[]')""", ("1" * 44,))
+        self.client = app.test_client()
+
+    def registrar(self, documento, tipo, base, redutor):
+        data = {"csrf": csrf_token(), "arquivo": "teste", "documento": documento, "item": "1", "tipo": tipo,
+                "mes": "2026-09", "descricao": "fictício", "base": base, "redutor": redutor}
+        return self.client.post("/registrar", data=data, headers=AUTH)
+
+    def test_formulario_oferece_produto_adquirido(self):
+        page = self.client.get("/", headers=AUTH).get_data(as_text=True)
+        self.assertIn('<option value="adquirido">Produto adquirido</option>', page)
+
+    def test_produto_adquirido_gera_credito_e_nao_debito(self):
+        self.assertEqual(self.registrar("COMPRA-1", "adquirido", "1000.00", "60").status_code, 303)  # 44,96 de crédito
+        self.assertEqual(self.registrar("VENDA-1", "venda", "200.00", "60").status_code, 303)        # 8,99 de débito
+        with connect() as conn:
+            conn.execute("INSERT INTO caseirinho_cbs.vendas VALUES ('2026-09-01', 0, 0, 0)")
+            row = report(conn)[0]
+        self.assertEqual(row["credito"], Decimal("144.96"))  # 100,00 do Fiscal-io + 44,96 da compra
+        self.assertEqual(row["deb_documentos"], Decimal("8.99"))
+        self.assertEqual(row["recolher"], Decimal("0"))
+        self.assertEqual(row["saldo"], Decimal("135.97"))
+        page = self.client.get("/", headers=AUTH).get_data(as_text=True)
+        self.assertIn('<td class="n">144,96</td>', page)
+        self.assertIn('<td class="n">135,97</td>', page)
+
+    def test_servico_tomado_continua_gerando_credito(self):
+        self.registrar("NFS-1", "tomado", "100.00", "0")
+        with connect() as conn:
+            row = report(conn)[0]
+        self.assertEqual(row["credito"], Decimal("111.24"))
+        self.assertEqual(row["deb_documentos"], Decimal("0"))
+
+    def test_compra_ja_importada_pelo_fiscal_io_e_recusada(self):
+        response = self.registrar("1" * 44, "adquirido", "1000.00", "0")
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Documento já importado pelo Fiscal-io.", response.get_data(as_text=True))
+        with connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) AS n FROM caseirinho_cbs.itens").fetchone()["n"], 0)
 
 
 if __name__ == "__main__":

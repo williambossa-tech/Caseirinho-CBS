@@ -29,13 +29,13 @@
 </form>
 <form class="upl" method="post" action="/entrada" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{{ csrf }}">
-<b>Vendas e serviços</b>
+<b>Vendas, produtos adquiridos e serviços</b>
 <label class="f">Operação<select name="tipo">{% for k, v in tipos.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
 <label class="f">Documento (opcional)<input type="file" name="arquivo" accept=".pdf,.xml,.xls,.xlsx"><span class="hint">XML de NF-e ou NFS-e, PDF, XLS ou XLSX. Sem arquivo, abre a digitação manual.</span></label>
 <button class="btn pri">Conferir lançamento</button>
 </form>
 </div>
-<p class="hint" style="margin-top:10px">Planilhas: primeira aba com as colunas Competência (AAAA-MM), Documento (chave ou CNPJ e número, como texto) e Base; Item, Descrição e Redutor (0, 30, 60 ou 100) são opcionais. Uma linha por item. Para serviços tomados, confirme o direito ao crédito antes de registrar.</p>
+<p class="hint" style="margin-top:10px">Planilhas: primeira aba com as colunas Competência (AAAA-MM), Documento (chave ou CNPJ e número, como texto) e Base; Item, Descrição e Redutor (0, 30, 60 ou 100) são opcionais. Uma linha por item. Para produtos adquiridos e serviços tomados, inclua só a base com direito a crédito. Notas já importadas pelo Fiscal-io são recusadas, para o crédito não contar duas vezes.</p>
 </section>
 
 <div id="apuracao" data-aba="apuracao" hidden>
@@ -48,7 +48,7 @@
 {% if rows %}<div class="card"><b>Fechamento das vendas e serviços prestados</b><p class="sub" style="margin-top:6px">Confirme as bases adicionais de vendas e serviços prestados que ainda não foram lançados por documento. Se todos já foram lançados, confirme zero nos três campos. Isso libera a simulação do mês.</p>
 <form id="fechamento" class="apu-form" action="/vendas" method="post"><label class="f">Competência<select name="mes">{% for r in rows if r.total %}<option value="{{ r.mes }}" data-padrao="{{ r.padrao if r.padrao is not none else '' }}" data-reduzida="{{ r.reduzida if r.reduzida is not none else '' }}" data-zero="{{ r.zero if r.zero is not none else '' }}">{{ r.mes.strftime('%m/%Y') }}</option>{% endfor %}</select></label>
 {% for k, title in [('padrao','Padrão · 11,24%'),('reduzida','Redução de 60% · 4,496%'),('zero','Alíquota zero')] %}<label class="f">{{ title }}<input type="number" min="0" step="0.01" required name="{{ k }}"></label>{% endfor %}<button class="btn pri">Confirmar competência</button></form><p class="msg" role="status" id="message"></p></div>{% endif %}
-<details class="prem"><summary>Premissas e memória do cálculo</summary><p>As planilhas adotam 11,34% menos 0,10 ponto percentual. O crédito de cada nota simulada é sua base provisória (valor da nota menos ICMS informado) × 11,24% × (1 − redutor), arredondado ao centavo. Canceladas e operações fora das aquisições têm crédito zero. Pendências aguardam classificação.</p><p>Serviços tomados confirmados geram crédito simulado. Documentos de vendas e serviços prestados geram débito arredondado por item. O débito inclui ainda as bases adicionais de vendas multiplicadas pela alíquota de cada grupo, com arredondamento por grupo. O saldo inicial da primeira competência é zero. Débito menos crédito parcial menos saldo anterior gera valor a recolher quando positivo e crédito a transportar quando negativo. A simulação considera apenas CBS e presume aproveitamento dos créditos classificados.</p></details>
+<details class="prem"><summary>Premissas e memória do cálculo</summary><p>As planilhas adotam 11,34% menos 0,10 ponto percentual. O crédito de cada nota simulada é sua base provisória (valor da nota menos ICMS informado) × 11,24% × (1 − redutor), arredondado ao centavo. Canceladas e operações fora das aquisições têm crédito zero. Pendências aguardam classificação.</p><p>Produtos adquiridos e serviços tomados confirmados na tela de documentos geram crédito simulado. Documentos de vendas e serviços prestados geram débito arredondado por item. O débito inclui ainda as bases adicionais de vendas multiplicadas pela alíquota de cada grupo, com arredondamento por grupo. O saldo inicial da primeira competência é zero. Débito menos crédito parcial menos saldo anterior gera valor a recolher quando positivo e crédito a transportar quando negativo. A simulação considera apenas CBS e presume aproveitamento dos créditos classificados.</p></details>
 </div>
 </div></main>
 <script src="{{ url_for('static', filename='simulador.js') }}"></script>
