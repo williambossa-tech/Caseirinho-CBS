@@ -1,10 +1,10 @@
 # Simulação mensal da CBS
 
-Aplicação interna em Flask e PostgreSQL. As planilhas Fiscal-io fornecem créditos de aquisições. A tela de entrada aceita vendas e serviços em XML (NF-e e NFS-e nacional ou ABRASF), PDF, XLS, XLSX ou digitação. O usuário confere bases e tratamentos antes de registrar o lote. O fechamento mensal recebe somente as bases adicionais ainda não lançadas. Competências sem fechamento deixam o valor a recolher em aberto.
+Aplicação interna em Flask e PostgreSQL. As planilhas Fiscal-io fornecem créditos de aquisições. A tela de entrada aceita vendas, produtos adquiridos e serviços em XML (NF-e e NFS-e nacional ou ABRASF), PDF, XLS, XLSX ou digitação. O usuário confere bases e tratamentos antes de registrar o lote. O fechamento mensal recebe somente as bases adicionais ainda não lançadas. Competências sem fechamento deixam o valor a recolher em aberto.
 
 ## Interface
 
-A página inicial tem cinco abas. Simulação, Produtos e receitas, Insumos e Parâmetros são o simulador de preço por produto (PIS/COFINS hoje × CBS em 2027), com os cadastros salvos no navegador (`localStorage`); para levá-los a outro computador, use Copiar dados e Importar dados em Parâmetros. A aba Simulação também recebe o envio de documentos fiscais de vendas e serviços, conferidos antes do registro. Apuração mensal mostra o resultado por competência e o fechamento das vendas. A aba ativa fica no endereço (`/#sim`, `/#apuracao`). O código do simulador está em `static/`.
+A página inicial tem cinco abas. Simulação, Produtos e receitas, Insumos e Parâmetros são o simulador de preço por produto (PIS/COFINS hoje × CBS em 2027), com os cadastros salvos no navegador (`localStorage`); para levá-los a outro computador, use Copiar dados e Importar dados em Parâmetros. A aba Simulação também recebe o envio de documentos fiscais de vendas, produtos adquiridos e serviços, conferidos antes do registro. Apuração mensal mostra o resultado por competência e o fechamento das vendas. A aba ativa fica no endereço (`/#sim`, `/#apuracao`). O código do simulador está em `static/`.
 
 ## Banco e carga
 
@@ -24,4 +24,4 @@ Execute `python -m unittest discover -s tests -v`. Os testes com banco só rodam
 
 ## Critérios de simulação
 
-A premissa das planilhas é uma CBS padrão de 11,24% para um cenário de 2027–2028 aplicado aos meses da amostra histórica. Itens importados como pendentes ficam fora do crédito parcial. Serviços tomados elegíveis somam crédito, vendas e serviços prestados somam débito. O saldo credor passa para o mês seguinte. O saldo inicial é zero e o cenário exclui IBS. Os registros confirmados guardam os campos revisados e o nome do arquivo de origem. O texto do PDF serve para conferência e PDFs digitalizados admitem transcrição manual.
+A premissa das planilhas é uma CBS padrão de 11,24% para um cenário de 2027–2028 aplicado aos meses da amostra histórica. Itens importados como pendentes ficam fora do crédito parcial. Produtos adquiridos e serviços tomados elegíveis, lançados na tela de documentos, somam crédito; vendas e serviços prestados somam débito. Notas já importadas pelo Fiscal-io não podem ser lançadas de novo na tela, e vice-versa, para o crédito não contar duas vezes. O saldo credor passa para o mês seguinte. O saldo inicial é zero e o cenário exclui IBS. Os registros confirmados guardam os campos revisados e o nome do arquivo de origem. O texto do PDF serve para conferência e PDFs digitalizados admitem transcrição manual.

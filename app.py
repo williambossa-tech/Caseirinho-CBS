@@ -230,7 +230,7 @@ def fiscal_io():
         records = fiscal_records(folder)
         with connect() as conn:
             if fiscal_conflicts(conn, records):
-                raise ValueError("Há chaves já lançadas como vendas ou serviços. Confira antes de importar.")
+                raise ValueError("Há chaves já lançadas na tela de documentos (vendas, produtos adquiridos ou serviços). Confira antes de importar.")
             summary = fiscal_summary(conn, records)
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
@@ -254,7 +254,7 @@ def fiscal_confirmar():
         records = fiscal_records(folder)
         with connect() as conn:
             if fiscal_conflicts(conn, records):
-                raise ValueError("Há chaves já lançadas como vendas ou serviços. Nada foi gravado.")
+                raise ValueError("Há chaves já lançadas na tela de documentos (vendas, produtos adquiridos ou serviços). Nada foi gravado.")
             importar.save(conn, records)
     except psycopg.errors.InsufficientPrivilege:
         return render_template("fiscal.html", erro=SEM_PERMISSAO), 503

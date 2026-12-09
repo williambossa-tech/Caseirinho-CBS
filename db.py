@@ -6,6 +6,8 @@ from psycopg.rows import dict_row
 CENT = Decimal("0.01")
 RATE = Decimal("0.1124")
 GROUPS = {"padrao": RATE, "reduzida": RATE * Decimal("0.4"), "zero": Decimal(0)}
+# Itens lançados pela tela que geram crédito (produtos adquiridos e serviços tomados); os demais geram débito.
+CREDITO = ("adquirido", "tomado")
 
 
 def money(value):
@@ -44,7 +46,7 @@ def migrate():
 def simulate(rows):
     carry = Decimal(0)
     for row in rows:
-        row["credito"] = (row["credito"] or 0) + row.get("cred_servico", 0)
+        row["credito"] = (row["credito"] or 0) + row.get("cred_itens", 0)
         row["anterior"] = carry
         row["debito"] = row["recolher"] = None
         if row["padrao"] is None:
@@ -67,13 +69,13 @@ def report(conn):
             count(*) FILTER (WHERE situacao='Pendente') AS pendentes
         FROM caseirinho_cbs.documentos GROUP BY mes
     ) , movimentos AS (
-        SELECT mes,sum(CASE WHEN tipo='tomado' THEN cbs ELSE 0 END) AS cred_servico,
-        sum(CASE WHEN tipo != 'tomado' THEN cbs ELSE 0 END) AS deb_documentos,
+        SELECT mes,sum(CASE WHEN tipo = ANY(%(credito)s) THEN cbs ELSE 0 END) AS cred_itens,
+        sum(CASE WHEN tipo != ALL(%(credito)s) THEN cbs ELSE 0 END) AS deb_documentos,
         count(distinct (documento,tipo)) AS quantidade FROM caseirinho_cbs.itens GROUP BY mes
     ), periodos AS (SELECT mes FROM movimentos UNION SELECT mes FROM documentos), meses AS (
         SELECT generate_series(min(mes), max(mes), interval '1 month')::date AS mes FROM periodos
     )
-    SELECT m.mes, coalesce(d.total,0)+coalesce(i.quantidade,0) AS total, d.credito, coalesce(d.pendentes,0) AS pendentes, coalesce(i.cred_servico,0) AS cred_servico, coalesce(i.deb_documentos,0) AS deb_documentos, v.padrao, v.reduzida, v.zero
+    SELECT m.mes, coalesce(d.total,0)+coalesce(i.quantidade,0) AS total, d.credito, coalesce(d.pendentes,0) AS pendentes, coalesce(i.cred_itens,0) AS cred_itens, coalesce(i.deb_documentos,0) AS deb_documentos, v.padrao, v.reduzida, v.zero
     FROM meses m LEFT JOIN documentos d USING(mes)
-    LEFT JOIN movimentos i USING(mes) LEFT JOIN caseirinho_cbs.vendas v USING(mes) ORDER BY m.mes""").fetchall()
+    LEFT JOIN movimentos i USING(mes) LEFT JOIN caseirinho_cbs.vendas v USING(mes) ORDER BY m.mes""", {"credito": list(CREDITO)}).fetchall()
     return simulate(rows)
